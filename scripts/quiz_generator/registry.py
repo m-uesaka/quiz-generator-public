@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 REGISTRY = ROOT / "state" / "registry.yaml"
 SOURCE_DIRS = ["reviewed", "work", "archive"]
+GENRE_SOURCE_DIRS = ["reviewed", "archive"]
 PAST = ROOT / "past_questions.yaml"
 
 
@@ -75,12 +76,51 @@ def _register_item(
             existing["tags"] = tags
 
 
+def _collect_tag_counts() -> Counter:
+    """`reviewed/` `archive/` だけからジャンル（tags）の出現数を数える。
+
+    `work/`（未レビューの草稿）や `past_questions.yaml`（自分の既存問題の
+    重複回避用リスト。ジャンルタグが付いていなかったり、このプロジェクトの
+    ジャンル体系と対応していない）を含めると、実際に確定した問題の
+    ジャンル比率が歪むため、確定済みの `reviewed/` `archive/` のみを対象にする。
+
+    Returns:
+        タグ名をキーにした出現数の `Counter`。
+
+    """
+    answers: dict[str, list[str]] = {}
+    entries: dict[str, dict] = {}
+    order: list[str] = []
+
+    files: list[Path] = []
+    for d in GENRE_SOURCE_DIRS:
+        files += sorted((ROOT / d).glob("*.yaml"))
+
+    for path in files:
+        try:
+            doc = load_yaml(path)
+        except Exception as e:
+            print(f"skip {path.name}: {e}", file=sys.stderr)
+            continue
+        for item in work_items(doc):
+            _register_item(item, path, answers, entries, order)
+
+    tag_counts: Counter = Counter()
+    for key in order:
+        for t in entries[key]["tags"]:
+            tag_counts[t] += 1
+    return tag_counts
+
+
 def collect() -> dict:
     """`reviewed/` `work/` `archive/` から既出レジストリの内容を組み立てる。
 
     `past_questions.yaml` も走査対象に含める。同一問題が複数ファイルに存在する場合、
     答えの正規化キーで名寄せし、`reviewed/` を優先しつつ `work/`・`archive/` から
-    `clip` / `tags` を補完する。
+    `clip` を補完する。
+
+    ジャンル配分（`tag_counts`）だけは `reviewed/` `archive/` に限定して集計する
+    （詳細は `_collect_tag_counts` を参照）。
 
     Returns:
         `generated_at` / `count` / `answers` / `questions` / `clip_usage` /
@@ -108,7 +148,6 @@ def collect() -> dict:
 
     questions: list[dict] = []
     clip_usage: Counter = Counter()
-    tag_counts: Counter = Counter()
     for key in order:
         e = entries[key]
         questions.append(
@@ -121,8 +160,6 @@ def collect() -> dict:
         )
         if e["clip"]:
             clip_usage[e["clip"]] += 1
-        for t in e["tags"]:
-            tag_counts[t] += 1
 
     return {
         "generated_at": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -130,7 +167,7 @@ def collect() -> dict:
         "answers": {k: v for k, v in sorted(answers.items())},
         "questions": questions,
         "clip_usage": dict(clip_usage.most_common()),
-        "tag_counts": dict(tag_counts.most_common()),
+        "tag_counts": dict(_collect_tag_counts().most_common()),
     }
 
 
