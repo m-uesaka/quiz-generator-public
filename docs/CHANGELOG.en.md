@@ -6,6 +6,42 @@ This document summarizes the notable changes in each version of the `quiz-genera
 repository. It follows the [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 format.
 
+## [v1.2] - 2026-08-24
+
+### Added
+
+- Added English docs `docs/README.en.md` / `docs/architecture.en.md`, cross-linked from
+  `README.md` / `docs/architecture.md`.
+- Added `scripts/extract_changed_meta.py`, which extracts just the `meta` of items that were
+  changed or removed (via the diff against `reviewed/`) without needing to read the full
+  `work/*.yaml`. Used by the `quiz-learner` subagent.
+- Added the `quiz-learner` subagent, which now handles the actual work behind `quiz-learn`
+  (reading diffs, classifying them, editing `LEARNINGS.md`), so that `LEARNINGS.md` itself and
+  each batch's diff/work/reviewed files no longer need to be loaded into the main conversation
+  context.
+
+### Changed
+
+- Split the storage format of `LEARNINGS.md` into an index plus separate detail files.
+  - `LEARNINGS.md` itself now keeps only index tables for the active/watch/graduated/expired
+    states; full rule text moved out to `LEARNINGS_active_detail.md`,
+    `LEARNINGS_watch_detail.md`, and `LEARNINGS_graduated.md`, and the per-batch update history
+    moved to `LEARNINGS_history.md`. This keeps the main file from growing without bound as
+    batches accumulate.
+  - Introduced a new watch → expired state (a rule that hasn't recurred for a set number of
+    batches gets retired), and added a warning to `extract_active_learnings.py` that
+    mechanically detects rules that should have been promoted to graduated but weren't.
+- `/quiz-learn` is now an orchestrator that only decides which batch to target and invokes
+  `quiz-learner`. Also updated the docs (`architecture.md`/`.en.md`, `README.md`/`.en.md`)
+  subagent counts, script lists, and process flow diagrams accordingly.
+
+### Fixed
+
+- The genre tally (`tag_counts`) in `state/registry.yaml` was also counting `work/` and
+  `past_questions.yaml`, whose genre-tag conventions aren't aligned with the rest of the
+  project, which skewed the actual genre distribution of finalized questions. Fixed to only
+  count `reviewed/` and `archive/`.
+
 ## [v1.1] - 2026-08-17
 
 ### Added

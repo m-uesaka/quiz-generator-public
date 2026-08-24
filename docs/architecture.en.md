@@ -80,6 +80,7 @@ From fetching clips through feeding results back into `LEARNINGS.md`, one cycle 
 like this:
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'background': '#ffffff', 'primaryColor': '#ffffff', 'primaryTextColor': '#111111', 'primaryBorderColor': '#333333', 'lineColor': '#333333', 'secondaryColor': '#f5f5f5', 'tertiaryColor': '#ffffff', 'textColor': '#111111'}}}%%
 flowchart TD
     subgraph SRC["Source material"]
         CLIP[("Obsidian\nweb clips")]
@@ -135,6 +136,7 @@ Each subagent (`.claude/agents/*.md`) has a clearly separated area of responsibi
 trusting the results of the previous step and focusing only on its own concern.
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'background': '#ffffff', 'primaryColor': '#ffffff', 'primaryTextColor': '#111111', 'primaryBorderColor': '#333333', 'lineColor': '#333333', 'secondaryColor': '#f5f5f5', 'tertiaryColor': '#ffffff', 'textColor': '#111111'}}}%%
 flowchart TD
     classDef agent fill:#eef,stroke:#448,stroke-width:1px;
     classDef optional fill:#fee,stroke:#a44,stroke-width:1px,stroke-dasharray: 4 3;
@@ -168,7 +170,7 @@ flowchart TD
 | `quiz-adversarial-checker` | Whether the answer is uniquely determined (ruling out alternatives) | Factual correctness itself (flags it if noticed, but doesn't own it) |
 | `quiz-style-reviewer` | Style, word order, length, spoilers, LEARNINGS compliance | Facts and uniqueness (assumed guaranteed by earlier stages) |
 | `quiz-final-editor` | Adoption decision synthesizing all review results | The reasoning behind each individual review (not passed through in full) |
-| `quiz-fact-checker` | Verifying facts against primary sources | Never takes a clip's description at face value |
+| `quiz-fact-checker` | Verifying facts against primary sources | The adoption decision itself (only reports the fact-check result back; the decision is left to `quiz-final-editor`) |
 
 ## 5. Relationship between Skills (slash commands) and agents
 
@@ -176,6 +178,7 @@ flowchart TD
 tool to invoke the subagents above in sequence.
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'background': '#ffffff', 'primaryColor': '#ffffff', 'primaryTextColor': '#111111', 'primaryBorderColor': '#333333', 'lineColor': '#333333', 'secondaryColor': '#f5f5f5', 'tertiaryColor': '#ffffff', 'textColor': '#111111'}}}%%
 flowchart TD
     U(("User"))
 
@@ -211,6 +214,7 @@ resulting rule gets enforced (thresholds live in the `learnings` section of
 `config/settings.yaml`).
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'background': '#ffffff', 'primaryColor': '#ffffff', 'primaryTextColor': '#111111', 'primaryBorderColor': '#333333', 'lineColor': '#333333', 'secondaryColor': '#f5f5f5', 'tertiaryColor': '#ffffff', 'textColor': '#111111'}}}%%
 flowchart LR
     W["1st correction\nrecorded in watch\n(not yet generalized)"] -->|"same kind of correction recurs\npromote_to_active_after times\n(default 2)"| A["promoted to active\nenforced in all subsequent generation"]
     A -->|"graduate_to_guide_after times\n(default 5) established"| G["promoted into config/*.md itself,\nmoved from LEARNINGS to graduated"]

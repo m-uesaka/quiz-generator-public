@@ -71,6 +71,7 @@ quiz-generator/
 クリップの取得から `LEARNINGS.md` への還流までを1周とすると、以下のようになります。
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'background': '#ffffff', 'primaryColor': '#ffffff', 'primaryTextColor': '#111111', 'primaryBorderColor': '#333333', 'lineColor': '#333333', 'secondaryColor': '#f5f5f5', 'tertiaryColor': '#ffffff', 'textColor': '#111111'}}}%%
 flowchart TD
     subgraph SRC["題材源"]
         CLIP[("Obsidian\nweb クリップ")]
@@ -122,6 +123,7 @@ flowchart TD
 信頼して自分の観点だけに集中します。
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'background': '#ffffff', 'primaryColor': '#ffffff', 'primaryTextColor': '#111111', 'primaryBorderColor': '#333333', 'lineColor': '#333333', 'secondaryColor': '#f5f5f5', 'tertiaryColor': '#ffffff', 'textColor': '#111111'}}}%%
 flowchart TD
     classDef agent fill:#eef,stroke:#448,stroke-width:1px;
     classDef optional fill:#fee,stroke:#a44,stroke-width:1px,stroke-dasharray: 4 3;
@@ -155,7 +157,7 @@ flowchart TD
 | `quiz-adversarial-checker` | 答えが一意に定まるか（別解潰し） | 事実の正誤そのもの（気付いたら指摘はする） |
 | `quiz-style-reviewer` | 文体・語順・長さ・ネタバレ・LEARNINGS適合 | 事実と一意性（前工程が担保済み前提） |
 | `quiz-final-editor` | 全レビュー結果を突き合わせた採否判定 | 各レビューの検討過程そのもの（間引かれて渡らない） |
-| `quiz-fact-checker` | 一次情報による事実の裏取り | クリップの記述はそのまま採用しない |
+| `quiz-fact-checker` | 一次情報による事実の裏取り | 採否そのものの判断（裏取り結果を渡すのみ、決定は `quiz-final-editor` に委ねる） |
 
 ## 5. Skills（スラッシュコマンド）とエージェントの関係
 
@@ -163,6 +165,7 @@ flowchart TD
 サブエージェントを順番に呼び出します。
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'background': '#ffffff', 'primaryColor': '#ffffff', 'primaryTextColor': '#111111', 'primaryBorderColor': '#333333', 'lineColor': '#333333', 'secondaryColor': '#f5f5f5', 'tertiaryColor': '#ffffff', 'textColor': '#111111'}}}%%
 flowchart TD
     U(("ユーザー"))
 
@@ -197,6 +200,7 @@ flowchart TD
 （しきい値は `config/settings.yaml` の `learnings` セクション）。
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'background': '#ffffff', 'primaryColor': '#ffffff', 'primaryTextColor': '#111111', 'primaryBorderColor': '#333333', 'lineColor': '#333333', 'secondaryColor': '#f5f5f5', 'tertiaryColor': '#ffffff', 'textColor': '#111111'}}}%%
 flowchart LR
     W["1回目の修正\nwatch に記録\n（まだ一般化しない）"] -->|"同種の修正が\npromote_to_active_after 回\n(既定2)"| A["active に昇格\n以後すべての生成で強制"]
     A -->|"graduate_to_guide_after 回\n(既定5)定着"| G["config/*.md 本体に昇格\nLEARNINGSからは graduated へ"]
