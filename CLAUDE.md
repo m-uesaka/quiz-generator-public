@@ -13,8 +13,13 @@
 ## 必読ファイル（作問を始める前に必ず読む）
 
 1. `LEARNINGS.md` — 過去の人手修正から抽出したルール。**最優先で従う。**
-   （作問サブエージェントは全文ではなく、active セクションだけを抜粋した自動生成ファイル
-   `config/learnings_active.md` を読む。トークン節約のため。中身の優先順位は同じ。）
+   （作問サブエージェントは全文ではなく、active ルールだけを抜粋した自動生成ファイル
+   `config/learnings_active.md` を読む。トークン節約のため。中身の優先順位は同じ。
+   有効なルールの全文は状態ごとに分けて退避してあり、`LEARNINGS.md` 本体には各状態の索引表だけが
+   残る：active は `LEARNINGS_active_detail.md`、watch／失効済みは `LEARNINGS_watch_detail.md`、
+   卒業済みは `LEARNINGS_graduated.md`。`LEARNINGS_active_detail.md` は `quiz-learner` が active
+   ルールとの照合で必要なときだけ読み（通常は grep で該当ブロックだけ絞る）、それ以外は通常
+   読まなくてよい。）
 2. `config/quiz_question_style_guide.md` — 問題文の形式・文体の方針。
 3. `config/quiz_notation_rules.md` — answer/spell欄の表記・criteria の書式ルール（旧・style guide §8）。
 4. `config/quiz_topic_taste_guide.md` — 題材選びの好み。

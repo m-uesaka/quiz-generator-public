@@ -42,6 +42,10 @@ learnings:
   graduate_to_guide_after: 5
   # active に置いておくルールの上限（超えたら統合・昇格を検討）
   max_active_rules: 40
+  # watch のルールがこのバッチ数以上再発しなければ expired に落とす
+  # （初出バッチ番号との差分で判定。promote_to_active_after に達すれば watch を抜けるので、
+  #   watch に残り続けるルールは常に「再発1回のまま」＝経過バッチ数だけが判断材料になる）
+  watch_expire_after_batches: 10
 
 output:
   # YAML に出力するフィールド（quiz-yaml-go のスキーマ準拠）

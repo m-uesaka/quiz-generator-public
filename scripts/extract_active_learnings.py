@@ -3,16 +3,16 @@
 # requires-python = ">=3.10"
 # dependencies = ["pyyaml"]
 # ///
-"""LEARNINGS.md の active セクションだけを config/learnings_active.md に抽出する。
+"""LEARNINGS_active_detail.md の全文を config/learnings_active.md に抽出する。
 
 生成系エージェント（clip-scout / quiz-writer / quiz-style-reviewer）は毎サイクル
-LEARNINGS.md を読む必要があるが、実際に使うのは active セクションだけ。watch /
-graduated / 統計表はバッチを重ねるほど際限なく伸びるため、そこまで含めて全文を
-読むと無駄なトークン消費になる。このスクリプトで active だけを抜き出した小さい
-ファイルを作り、エージェントにはそちらを読ませる。
+active ルールを読む必要があるが、`LEARNINGS_active_detail.md` にはヘッダー説明文が
+付いており、`LEARNINGS.md` 本体には watch / graduated / expired / 統計表などバッチを
+重ねるほど際限なく伸びる内容が別途ある。このスクリプトで active のルール本文だけを
+抜き出した小さいファイルを作り、エージェントにはそちらを読ませる。
 
-source of truth は常に LEARNINGS.md。config/learnings_active.md は生成物なので
-手で編集しない。
+source of truth は常に `LEARNINGS_active_detail.md`（索引表は `LEARNINGS.md` の
+`## active` にある）。config/learnings_active.md は生成物なので手で編集しない。
 
 使い方:
     uv run scripts/extract_active_learnings.py
@@ -20,16 +20,36 @@ source of truth は常に LEARNINGS.md。config/learnings_active.md は生成物
 
 from __future__ import annotations
 
-from quiz_generator.common import ROOT
-from quiz_generator.learnings import DST, HEADER, SRC, extract_active
+from quiz_generator.common import ROOT, load_settings
+from quiz_generator.learnings import DST, HEADER, SRC, extract_active, graduation_candidates
 
 
 def main() -> None:
-    """`LEARNINGS.md` の active セクションを `learnings_active.md` に抜き出す。"""
+    """`LEARNINGS_active_detail.md` の全文を `learnings_active.md` に抜き出す。
+
+    あわせて、再発回数が `graduate_to_guide_after` 以上なのに `graduated` へ
+    移されていない「昇格漏れ」ルールがないかを機械的にチェックし、あれば警告する。
+    """
     text = SRC.read_text(encoding="utf-8")
     body = extract_active(text)
     DST.write_text(HEADER + body + "\n", encoding="utf-8")
     print(f"wrote {DST.relative_to(ROOT)}")
+
+    threshold = load_settings().get("learnings", {}).get("graduate_to_guide_after", 4)
+    candidates = graduation_candidates(text, threshold)
+    if candidates:
+        print()
+        print(
+            f"[WARN] 再発 {threshold} 回以上なのに active のままのルールがあります"
+            "（graduated 昇格漏れの疑い）:"
+        )
+        for c in candidates:
+            print(f"  - {c['id']} | {c['category']} | {c['summary']} (再発 {c['count']} 回)")
+        print(
+            "  → 内容が config/*.md のガイドに反映済みなら graduated へ移す"
+            "（LEARNINGS.md 運用ルール・quiz-learner.md §4 参照）。"
+            " まだガイドに書かれていなければ、書いた上で graduated に移す。"
+        )
 
 
 if __name__ == "__main__":
