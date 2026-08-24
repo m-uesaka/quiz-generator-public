@@ -24,11 +24,15 @@ Obsidian に溜めた web クリップを一次的な題材源として、日本
 quiz-generator/
 ├── CLAUDE.md                     # プロジェクト全体の方針（最優先で読まれる）
 ├── README.md                     # セットアップ・使い方
-├── LEARNINGS.md                  # 人手修正から抽出したルール（source of truth）
+├── LEARNINGS.md                  # 各状態（active/watch/graduated/expired）の索引表
+├── LEARNINGS_active_detail.md    # active ルールの全文（source of truth）
+├── LEARNINGS_watch_detail.md     # watch / expired ルールの全文
+├── LEARNINGS_graduated.md        # graduated ルールの全文
+├── LEARNINGS_history.md          # バッチ別更新履歴
 ├── past_questions.yaml           # 過去問（既出判定の対象）
 │
 ├── .claude/
-│   ├── agents/*.md                # 6体のサブエージェント定義
+│   ├── agents/*.md                # 7体のサブエージェント定義
 │   └── skills/*/SKILL.md          # /quiz-batch 等のスラッシュコマンド本体
 │
 ├── config/
@@ -60,7 +64,7 @@ quiz-generator/
 | `reviewed/batchNNN.yaml` | 人間が修正した版 | 人間 |
 | `state/*.yaml` | クリップ索引・既出レジストリ・差分 | `scripts/*.py`（自動生成） |
 | `archive/` | 確定済みの問題群 | 人間 / スクリプト |
-| `config/learnings_active.md` | `LEARNINGS.md` の active セクション抜粋 | `scripts/extract_active_learnings.py`（自動生成） |
+| `config/learnings_active.md` | `LEARNINGS_active_detail.md` の全文抜粋 | `scripts/extract_active_learnings.py`（自動生成） |
 
 ## 3. 1サイクルの全体フロー
 
@@ -90,8 +94,9 @@ flowchart TD
     WORKFILE -->|"export_yaml.py"| OUTPUT["output/batchNNN.yaml\n（提出用・手編集禁止）"]
     OUTPUT -->|"人間が cp して編集"| REVIEWED["reviewed/batchNNN.yaml"]
 
-    REVIEWED -->|"/quiz-learn\nreview_diff.py"| DIFF["state/diff-batchNNN.yaml"]
-    DIFF --> LEARN["LEARNINGS.md 更新"]
+    REVIEWED -->|"/quiz-learn"| LEARNER["quiz-learner\n(Task で委譲)"]
+    LEARNER -->|"review_diff.py"| DIFF["state/diff-batchNNN.yaml"]
+    DIFF --> LEARN["LEARNINGS.md ＋\nLEARNINGS_*_detail.md 更新"]
     LEARN -->|"extract_active_learnings.py"| ACTIVE["config/learnings_active.md"]
     ACTIVE -.次サイクルで参照.-> SCOUT
     ACTIVE -.次サイクルで参照.-> WRITER
@@ -169,8 +174,9 @@ flowchart TD
     SL -->|"内部で繰り返し呼ぶ"| SB
     SB -->|"Task"| AGENTS["clip-scout → quiz-writer →\nquiz-adversarial-checker →\nquiz-style-reviewer → quiz-final-editor"]
 
-    SN --> DIFFSCRIPT["review_diff.py"]
-    DIFFSCRIPT --> LEARNMD["LEARNINGS.md"]
+    SN -->|"Task"| LEARNER2["quiz-learner"]
+    LEARNER2 --> DIFFSCRIPT["review_diff.py"]
+    DIFFSCRIPT --> LEARNMD["LEARNINGS.md ＋\nLEARNINGS_*_detail.md"]
     LEARNMD --> ACTIVESCRIPT["extract_active_learnings.py"]
     ACTIVESCRIPT --> ACTIVEMD["config/learnings_active.md"]
 
@@ -211,9 +217,10 @@ flowchart LR
 | `registry.py` | 既出レジストリの再構築・既出判定・ジャンル配分の統計 |
 | `export_yaml.py` | `work/batchNNN.yaml` → quiz-yaml-go スキーマ準拠の `output/` へ変換 |
 | `review_diff.py` | `output/` と `reviewed/` の差分を構造化して出力 |
-| `extract_active_learnings.py` | `LEARNINGS.md` の active セクションだけを `config/learnings_active.md` に抽出 |
+| `extract_changed_meta.py` | `work/` と `reviewed/` を突き合わせ、修正・削除項目の `meta` だけを抽出（`quiz-learner` 用） |
+| `extract_active_learnings.py` | `LEARNINGS_active_detail.md` の全文を `config/learnings_active.md` に抽出 |
 | `quiz_generator/common.py` | パス解決・YAML読み書き・設定読み込みなど、各スクリプトが共通で使うヘルパ |
-| `quiz_generator/learnings.py` | `extract_active_learnings.py` が使う LEARNINGS.md のパース・抽出ロジック |
+| `quiz_generator/learnings.py` | `extract_active_learnings.py` が使う LEARNINGS_active_detail.md のパース・抽出ロジック |
 | `quiz_generator/clip_index.py` / `registry.py` / `export_yaml.py` / `review_diff.py` | 同名の CLI スクリプトが呼び出す本体ロジック（CLI 層とロジック層を分離） |
 
 ## 8. 優先順位・禁止事項の要点

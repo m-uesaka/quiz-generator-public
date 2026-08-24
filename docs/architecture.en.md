@@ -29,11 +29,15 @@ explicitly requested.
 quiz-generator/
 ├── CLAUDE.md                     # Project-wide policy (read with highest priority)
 ├── README.md                     # Setup and usage
-├── LEARNINGS.md                  # Rules extracted from human corrections (source of truth)
+├── LEARNINGS.md                  # Index tables for each state (active/watch/graduated/expired)
+├── LEARNINGS_active_detail.md    # Full text of active rules (source of truth)
+├── LEARNINGS_watch_detail.md     # Full text of watch / expired rules
+├── LEARNINGS_graduated.md        # Full text of graduated rules
+├── LEARNINGS_history.md          # Per-batch update history
 ├── past_questions.yaml           # Past questions (used for duplicate-detection)
 │
 ├── .claude/
-│   ├── agents/*.md                # Definitions for the 6 subagents
+│   ├── agents/*.md                # Definitions for the 7 subagents
 │   └── skills/*/SKILL.md          # Bodies of slash commands such as /quiz-batch
 │
 ├── config/
@@ -68,7 +72,7 @@ quiz-generator/
 | `reviewed/batchNNN.yaml` | Human-edited version | Human |
 | `state/*.yaml` | Clip index, duplicate registry, diffs | `scripts/*.py` (auto-generated) |
 | `archive/` | Finalized question sets | Human / scripts |
-| `config/learnings_active.md` | Excerpt of the active section of `LEARNINGS.md` | `scripts/extract_active_learnings.py` (auto-generated) |
+| `config/learnings_active.md` | Full-text excerpt of `LEARNINGS_active_detail.md` | `scripts/extract_active_learnings.py` (auto-generated) |
 
 ## 3. Full flow of one cycle
 
@@ -99,8 +103,9 @@ flowchart TD
     WORKFILE -->|"export_yaml.py"| OUTPUT["output/batchNNN.yaml\n(submission-ready, do not edit by hand)"]
     OUTPUT -->|"human copies and edits"| REVIEWED["reviewed/batchNNN.yaml"]
 
-    REVIEWED -->|"/quiz-learn\nreview_diff.py"| DIFF["state/diff-batchNNN.yaml"]
-    DIFF --> LEARN["LEARNINGS.md update"]
+    REVIEWED -->|"/quiz-learn"| LEARNER["quiz-learner\n(delegated via Task)"]
+    LEARNER -->|"review_diff.py"| DIFF["state/diff-batchNNN.yaml"]
+    DIFF --> LEARN["LEARNINGS.md +\nLEARNINGS_*_detail.md update"]
     LEARN -->|"extract_active_learnings.py"| ACTIVE["config/learnings_active.md"]
     ACTIVE -.referenced next cycle.-> SCOUT
     ACTIVE -.referenced next cycle.-> WRITER
@@ -182,8 +187,9 @@ flowchart TD
     SL -->|"calls repeatedly, internally"| SB
     SB -->|"Task"| AGENTS["clip-scout → quiz-writer →\nquiz-adversarial-checker →\nquiz-style-reviewer → quiz-final-editor"]
 
-    SN --> DIFFSCRIPT["review_diff.py"]
-    DIFFSCRIPT --> LEARNMD["LEARNINGS.md"]
+    SN -->|"Task"| LEARNER2["quiz-learner"]
+    LEARNER2 --> DIFFSCRIPT["review_diff.py"]
+    DIFFSCRIPT --> LEARNMD["LEARNINGS.md +\nLEARNINGS_*_detail.md"]
     LEARNMD --> ACTIVESCRIPT["extract_active_learnings.py"]
     ACTIVESCRIPT --> ACTIVEMD["config/learnings_active.md"]
 
@@ -226,9 +232,10 @@ local environment) and via PEP 723 inline metadata at the top of each script.
 | `registry.py` | Rebuild the duplicate registry, check for duplicates, compute genre-distribution stats |
 | `export_yaml.py` | Convert `work/batchNNN.yaml` → quiz-yaml-go schema-compliant `output/` |
 | `review_diff.py` | Produce a structured diff between `output/` and `reviewed/` |
-| `extract_active_learnings.py` | Extract only the active section of `LEARNINGS.md` into `config/learnings_active.md` |
+| `extract_changed_meta.py` | Diff `work/` against `reviewed/` and extract only the `meta` of modified/removed items (used by `quiz-learner`) |
+| `extract_active_learnings.py` | Extract the full text of `LEARNINGS_active_detail.md` into `config/learnings_active.md` |
 | `quiz_generator/common.py` | Shared helpers used by all scripts: path resolution, YAML I/O, config loading |
-| `quiz_generator/learnings.py` | Parsing/extraction logic for `LEARNINGS.md`, used by `extract_active_learnings.py` |
+| `quiz_generator/learnings.py` | Parsing/extraction logic for `LEARNINGS_active_detail.md`, used by `extract_active_learnings.py` |
 | `quiz_generator/clip_index.py` / `registry.py` / `export_yaml.py` / `review_diff.py` | Core logic invoked by the like-named CLI scripts (CLI layer separated from logic layer) |
 
 ## 8. Key priorities and prohibitions

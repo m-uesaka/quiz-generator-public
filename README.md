@@ -108,7 +108,7 @@ agentsの詳細は[リポジトリ全体構造](./docs/architecture.md)を参照
 | `config/settings.yaml` | パス・上限値・しきい値 |
 | `config/genre_targets.yaml` | ジャンル配分の目標（不要なら削除可） |
 | `.claude/skills/*/SKILL.md` | `/quiz-batch` などのコマンド本体 |
-| `.claude/agents/*.md` | 6体のサブエージェント定義 |
+| `.claude/agents/*.md` | 7体のサブエージェント定義 |
 | `scripts/*.py` | 索引・重複判定・変換・差分抽出（LLM に任せない処理） |
 | `work/` | メタ情報つきの作業ファイル。エージェントが書く |
 | `output/` | 提出用 YAML。スクリプトが生成。手で触らない |
