@@ -219,7 +219,7 @@ def cmd_unused(
 
 
 class AmbiguousClipError(Exception):
-    """接尾辞を無視した照合で複数のクリップが該当し、1件に絞れなかった。"""
+    """緩い照合で複数のクリップが該当し、1件に絞れなかった。"""
 
     def __init__(self, name: str, candidates: list[str]) -> None:
         """該当したクリップ名を保持したまま例外を組み立てる。
@@ -276,7 +276,7 @@ def find_clip_entry(data: dict, name: str) -> dict | None:
         見つかったエントリの辞書。見つからなければ `None`。
 
     Raises:
-        AmbiguousClipError: 接尾辞を落とした照合で2件以上が該当した場合。
+        AmbiguousClipError: 完全一致以外の照合で2件以上が該当した場合。
             誤ったクリップに使用済みタグを付けないよう、黙って1件を選ばない。
 
     """
@@ -284,28 +284,29 @@ def find_clip_entry(data: dict, name: str) -> dict | None:
     for c in clips:
         if c["path"] == name:
             return c
-    # 濁点・半濁点の合成/分解（NFC/NFD）の揺れに寛容な照合
     name_nfc = nfc(name)
-    for c in clips:
-        if nfc(c["path"]) == name_nfc:
-            return c
-    # 拡張子・大小文字の揺れなどに寛容な二次照合
-    for c in clips:
-        if nfc(c["path"]).lower() == name_nfc.lower():
-            return c
-    for c in clips:
-        if (
-            Path(nfc(c["path"])).stem == Path(name_nfc).stem
-            or nfc(str(c.get("title", ""))) == name_nfc
-        ):
-            return c
-    # 末尾の " - Wikipedia" 等を落とした照合（曖昧なら選ばずエラーにする）
+    stem = Path(name_nfc).stem
     key = base_stem(name)
-    candidates = [c for c in clips if base_stem(c["path"]) == key]
-    if len(candidates) == 1:
-        return candidates[0]
-    if len(candidates) > 1:
-        raise AmbiguousClipError(name, sorted(nfc(c["path"]) for c in candidates))
+    # 厳しい順に当て、最初に該当した段で決める
+    matchers = (
+        # 濁点・半濁点の合成/分解（NFC/NFD）の揺れ
+        lambda c: nfc(c["path"]) == name_nfc,
+        # 大小文字の揺れ
+        lambda c: nfc(c["path"]).lower() == name_nfc.lower(),
+        # ディレクトリ・拡張子の省略、タイトルでの指定
+        lambda c: (
+            Path(nfc(c["path"])).stem == stem
+            or nfc(str(c.get("title", ""))) == name_nfc
+        ),
+        # 末尾の " - Wikipedia" 等の省略
+        lambda c: base_stem(c["path"]) == key,
+    )
+    for matches in matchers:
+        candidates = [c for c in clips if matches(c)]
+        if len(candidates) > 1:
+            raise AmbiguousClipError(name, sorted(nfc(c["path"]) for c in candidates))
+        if candidates:
+            return candidates[0]
     return None
 
 

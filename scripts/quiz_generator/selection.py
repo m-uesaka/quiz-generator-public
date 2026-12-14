@@ -24,7 +24,14 @@ import re
 from collections import Counter
 from typing import TYPE_CHECKING
 
-from quiz_generator.common import ROOT, load_yaml, normalize_answer
+from quiz_generator.common import (
+    ROOT,
+    is_dropped,
+    load_yaml,
+    normalize_answer,
+    work_items,
+)
+from quiz_generator.export_yaml import to_schema
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -38,6 +45,44 @@ SUBTAG_STOPWORDS = {"人物", "日本"}
 
 _READING_RE = re.compile(r"（.*?）")
 _PUNCT_RE = re.compile(r"[\s，、。「」『』・？,]")
+
+
+def load_confirmed(root: Path = ROOT, *, include_sources: bool = True) -> list[dict]:
+    """人間の確認が済んだ問題（`archive/` と `reviewed/`）だけを読む。
+
+    `output/all.yaml` には未レビューのバッチが含まれうるうえ、エクスポート後は
+    区別できないので、出題セットの選択元にはこちらを使う。`【削除】` 注記付きと
+    不採用の項目は除く。同じファイル名が両方にあれば `archive/` を優先し、
+    問題文と答えが同じものは1つにまとめる。
+
+    Args:
+        root: リポジトリのルート。
+        include_sources: 出典を comments に含めるか。
+
+    Returns:
+        quiz-yaml-go 形式の問題のリスト。
+
+    """
+    archived = sorted((root / "archive").glob("*.yaml"))
+    names = {p.name for p in archived}
+    reviewed = [
+        p for p in sorted((root / "reviewed").glob("*.yaml")) if p.name not in names
+    ]
+    out: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for path in archived + reviewed:
+        for item in work_items(load_yaml(path)):
+            status = str((item.get("meta") or {}).get("status", "accepted"))
+            if is_dropped(item) or status != "accepted":
+                continue
+            key = (
+                normalize_answer(str(item.get("question", ""))),
+                answer_key(item.get("answer", "")),
+            )
+            if key not in seen:
+                seen.add(key)
+                out.append(to_schema(item, include_sources))
+    return out
 
 
 def genre_of(item: dict) -> str:

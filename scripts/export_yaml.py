@@ -89,7 +89,9 @@ def main(  # noqa: PLR0913, PLR0917 (typer CLI オプションのため引数が
         (settings.get("output") or {}).get("include_sources_in_comments", True)
     )
 
-    index = load_index(settings) if clip_check or mark_used else {}
+    # 索引は、meta を持つ項目（work/ の形式）を処理するときに初めて読む。
+    # reviewed/ だけの入力では不要で、クリップが無い環境でも書き出せるようにする。
+    index: dict | None = None
     items: list[dict] = []
     errors: list[str] = []
     used_entries: dict[str, dict] = {}
@@ -108,12 +110,12 @@ def main(  # noqa: PLR0913, PLR0917 (typer CLI オプションのため引数が
                 continue
             where = f"{Path(path).name}#{item.get('id', i)}"
             errors += validate(item, where)
-            if clip_check:
-                errors += validate_source_clip(item, where, index)
-            if mark_used and status == "accepted":
-                entry = _resolve_clip(index, meta.get("source_clip"))
-                if entry is not None:
-                    used_entries[str(entry["path"])] = entry
+            if meta and (clip_check or mark_used):
+                index = index or load_index(settings)
+                if clip_check:
+                    errors += validate_source_clip(item, where, index)
+                if mark_used and status == "accepted":
+                    _collect_used(index, meta.get("source_clip"), used_entries)
             items.append(to_schema(item, include_sources))
 
     if errors:
@@ -133,6 +135,20 @@ def main(  # noqa: PLR0913, PLR0917 (typer CLI オプションのため引数が
         _mark_used(settings, index, used_entries)
     print("次: quiz-yaml-go でバリデーションしてください")
     print(f"  quiz-yaml-go -input {out} -validate")
+
+
+def _collect_used(index: dict, clip: object, used_entries: dict[str, dict]) -> None:
+    """`clip` が索引で1件に決まれば、使用済みにする対象へ加える。
+
+    Args:
+        index: 索引データ。
+        clip: `meta.source_clip` の値。
+        used_entries: パスをキーにした対象の辞書（この関数が書き足す）。
+
+    """
+    entry = _resolve_clip(index, clip)
+    if entry is not None:
+        used_entries[str(entry["path"])] = entry
 
 
 def _resolve_clip(index: dict, clip: object) -> dict | None:

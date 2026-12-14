@@ -1,13 +1,14 @@
 ---
 name: quiz-select
-description: 確定済みの全問題（output/all.yaml）から、ジャンル配分に沿って題材の重なりが少ない N 問を抜き出し、dist/ に YAML（と CSV などの変換結果）として書き出す。「100問選んで」「〜問抜き出して」「出題セットを作って」と言われたときに使う。
+description: 人間の確認が済んだ問題（archive/ と reviewed/）から、ジャンル配分に沿って題材の重なりが少ない N 問を抜き出し、dist/ に YAML（と CSV などの変換結果）として書き出す。「100問選んで」「〜問抜き出して」「出題セットを作って」と言われたときに使う。
 argument-hint: "[問題数（既定100）] [出力名（既定 今日の日付 YYYYMMDD）] [csv|html|markdown]"
 allowed-tools: Read, Bash
 ---
 
 # 出題セットの抜き出し
 
-`output/all.yaml`（`/quiz-export all` でまとめたもの）から N 問を選び、`dist/<出力名>.yaml` に書き出す。
+`archive/` と `reviewed/` の確定済みの問題から N 問を選び、`dist/<出力名>.yaml` に書き出す。
+`output/` は未レビューのバッチを含むので、選択元に使わない。
 選ぶ処理は `scripts/select_questions.py` が機械的に行う。このスキルは、**数値では拾えない題材の重なりを
 目で確かめて差し替える**ところを担う。
 
@@ -21,10 +22,9 @@ allowed-tools: Read, Bash
 
 ## 0. 前提を確かめる
 
-`output/all.yaml` が無い、または `archive/` や `reviewed/` より古い場合は、先に `/quiz-export all` を回すよう
-人間に伝える（このスキルからは作り直さない）。
-
-`output/all.yaml` は大きくなるので Read で開かず、下のスクリプトの表示で中身を確かめる。
+`reviewed/` に、レビュー途中のバッチが無いかを人間に確かめる（`reviewed/` にあるものは確定済みとして扱われる）。
+スクリプトが `archive/` と `reviewed/` を直接読むので、事前の `/quiz-export` は要らない。
+問題の YAML は大きくなるので Read で開かず、下のスクリプトの表示で中身を確かめる。
 
 ## 1. 選ぶ
 
