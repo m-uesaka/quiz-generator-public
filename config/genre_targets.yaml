@@ -1,6 +1,38 @@
-# ジャンル配分の目標。不要ならファイルごと消してよい（その場合は配分制御を行わない）。
-# targets の合計は 100 になるようにしておくと registry.py の差分表示が読みやすい。
+# ジャンルの統制語彙と配分目標。自分のジャンル体系に合わせて書き換えること。
+#
+# `tags` の第1要素はジャンルで、下の `vocabulary` のいずれかにする。
+# 第2要素以降はサブジャンル（サブタグ）で、自由に書いてよい。
+# 第1タグの語彙を固定しておくと、バッチを重ねても表記が揺れず、配分を正しく集計できる。
+#
+# 参照するもの:
+#   - `uv run scripts/check_tags.py check` … 第1タグが `vocabulary` に入っているか検査する
+#   - `uv run scripts/check_tags.py fix`   … 第1タグの表記ゆれを `aliases` で直す
+#   - `uv run scripts/registry.py stats`   … 現在の配分と `targets` の差分を表示する
+#   - `uv run scripts/select_questions.py` … `targets` の割合で出題セットを選ぶ
 
+# 統制語彙（第1タグに使える語）。`targets` のジャンル名と揃えておく。
+vocabulary:
+  - name: 文学
+  - name: 歴史
+  - name: 地理
+  - name: 政治経済
+  - name: 社会
+  - name: 自然科学
+  - name: 技術情報
+  - name: 芸術
+  - name: 音楽
+  - name: スポーツ
+  - name: 生活
+  - name: サブカル
+
+# 第1タグの表記ゆれ → 統制語彙。`fix` は元の語をサブタグとして残す。
+# 下の3つは記入例。新しいゆれを見つけたら足していく。
+aliases:
+  日本史: 歴史
+  科学: 自然科学
+  IT: 技術情報
+
+# 配分目標（％）。合計は 100 になるようにしておくと registry.py の差分表示が読みやすい。
 targets:
   文学: 8
   歴史: 10

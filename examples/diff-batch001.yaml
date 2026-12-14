@@ -1,11 +1,11 @@
 base: output/batch001.yaml
 revised: reviewed/batch001.yaml
 summary:
-  total: 2
+  total: 3
   unchanged: 0
   modified: 2
   added: 0
-  removed: 0
+  removed: 1
 changes:
   - match: answer
     answer: 南部鉄器
@@ -14,12 +14,24 @@ changes:
         before: 岩手県の盛岡市と奥州市を主な産地とする、鉄瓶や茶の湯釜で知られる伝統的工芸品は何でしょう？
         after: 鉄瓶や茶の湯釜で知られる、岩手県の盛岡市と奥州市を主な産地とする伝統的工芸品は何でしょう？
         diff: +「鉄瓶や茶の湯釜で知られる、」 -「、鉄瓶や茶の湯釜で知られる」
+      comments:
+        before:
+          - 江戸時代に藩主が釜師を招いたことに始まるとされる
+          - '出典: https://example.com/nanbu'
+        after:
+          - 【レビュー】産地より先に製品の特徴を出したほうが、前フリとして自然。
+          - 江戸時代に藩主が釜師を招いたことに始まるとされる
+          - '出典: https://example.com/nanbu'
+        added:
+          - 【レビュー】産地より先に製品の特徴を出したほうが、前フリとして自然。
+        removed: []
       criteria:
         repeat:
           added:
             - 鋳物
           removed: []
     hints:
+      - meta
       - style
       - unique
   - match: answer
@@ -36,3 +48,8 @@ changes:
         removed: []
     hints:
       - meta
+  - match: removed
+    answer: 富士山
+    question: 静岡県と山梨県にまたがる、日本で最も高い山は何でしょう？
+    drop_reason: 易しすぎて、最初の手がかりだけで答えが分かる。
+    note: 人間が明記した削除理由。推測せず、この理由を一次的な根拠にすること。

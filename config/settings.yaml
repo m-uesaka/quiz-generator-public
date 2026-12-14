@@ -11,6 +11,9 @@ paths:
     - "templates/**"
     - "archive/**"
     - ".obsidian/**"
+  # このタグが付いたクリップは「作問済み」とみなし、clip_index.py --unused の候補から除外する。
+  # 採用した問題のクリップには、export_yaml.py が出力時に自動で付ける。
+  used_tag: "question_made"
 
 # クリップの frontmatter からメタ情報を拾うときのキー候補（上から順に探す）
 clip_frontmatter_keys:
@@ -28,12 +31,17 @@ batch:
   target_accepted: 4
 
 limits:
-  # 1つのクリップから作ってよい問題数の上限（通算）
+  # 1つのクリップから作ってよい問題数の上限（通算）。
+  # 採用時に paths.used_tag が付いたクリップは候補に出なくなるため、通常は1クリップ1問になる。
+  # この上限は、タグ付けが漏れた場合の保険。
   max_questions_per_clip: 2
   # 同一バッチ内で同じクリップを使うことは禁止（true 推奨）
   one_clip_per_batch: true
-  # 問題文の目安文字数（超えたら style-reviewer が短縮を検討）
+  # 問題文の字数（ふりがなを除く）。
+  #   soft_max … 目安。超えたら style-reviewer が短縮を検討する。
+  #   hard_max … 上限。超えたら手がかりを節単位で落とす（lint_questions.py が warn を出す）。
   question_length_soft_max: 120
+  question_length_hard_max: 160
 
 learnings:
   # watch → active に昇格する再発回数

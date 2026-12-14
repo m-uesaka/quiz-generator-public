@@ -23,10 +23,16 @@ from pathlib import Path
 
 import typer
 import yaml
-from quiz_generator.common import ROOT, dump_yaml, load_yaml, work_items
+from quiz_generator.common import (
+    ROOT,
+    dump_yaml,
+    extract_drop_reason,
+    load_yaml,
+    work_items,
+)
 from quiz_generator.review_diff import (
-    pair_items,
     guess_hint_tag,
+    pair_items,
     return_structured_diff_per_question,
 )
 
@@ -70,14 +76,23 @@ def main(
     for i, j, how in pair_items(base_items, rev_items):
         if how == "removed":
             stats["removed"] += 1
-            changes.append(
-                {
-                    "match": "removed",
-                    "answer": str(base_items[i].get("answer", "")),
-                    "question": str(base_items[i].get("question", "")),
-                    "note": "人間が不採用にした問題。なぜ落ちたのかを推定すること。",
-                }
-            )
+            reason = extract_drop_reason(rev_items[j]) if j is not None else None
+            entry = {
+                "match": "removed",
+                "answer": str(base_items[i].get("answer", "")),
+                "question": str(base_items[i].get("question", "")),
+            }
+            if reason:
+                entry["drop_reason"] = reason
+                entry["note"] = (
+                    "人間が明記した削除理由。推測せず、この理由を一次的な根拠にすること。"
+                )
+            else:
+                entry["note"] = (
+                    "人間が不採用にした問題。理由の記載が無いので、"
+                    "なぜ落ちたのかを推定するか人間に質問すること。"
+                )
+            changes.append(entry)
             continue
         if how == "added":
             stats["added"] += 1

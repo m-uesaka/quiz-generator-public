@@ -1,0 +1,35 @@
+# サブタグ（`tags` の第2要素以降）の正規化表。中身はすべて記入例なので、自分用に書き換えること。
+#
+# サブタグは自由に書いてよいが、問題が増えると表記ゆれが溜まる。この表はそれを揃えるためのもので、
+# 新しい語を禁止するものではない。不要ならファイルごと消してよい（その場合は正規化も系統別の集計も行わない）。
+#
+#   uv run scripts/check_tags.py subtags-check --target all           # 書き換わるものを列挙
+#   uv run scripts/check_tags.py subtags-fix --target all --dry-run   # 書き換え内容の確認
+#   uv run scripts/check_tags.py subtags-fix --target all             # 書き換える
+#
+# 適用の順序は drop → split → aliases。第1タグと同じ語と、重複した語は取り除く。
+# aliases の写し先・split の分割先・groups の subtags には、正規化した後の語を書く。
+
+# 削除するサブタグ（分野の情報を持たない語）
+drop:
+  - その他
+
+# 複合語を分ける
+split:
+  物理・化学: [物理, 化学]
+
+# 表記ゆれ → 正規形
+aliases:
+  物理学: 物理
+  生物学: 生物
+  漫画: マンガ
+
+# サブタグの系統。`registry.py stats` が、確定済みの問題数を系統ごとに数える。
+# ジャンル配分とは別の切り口で偏りを見るためのもので、1つのサブタグが複数の系統に入ってもよい。
+# `min` を書くと、問題数がそれを下回る系統に「不足」と表示する（省略可）。
+groups:
+  理科:
+    subtags: [物理, 化学, 生物]
+    min: 5
+  ポップカルチャー:
+    subtags: [マンガ, アニメ, ゲーム]

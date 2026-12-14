@@ -21,8 +21,16 @@ HEADER = (
     "<!-- 元データ: LEARNINGS_active_detail.md。"
     " scripts/extract_active_learnings.py で再生成する"
     "（quiz-learn / quiz-batch が実行する）。 -->\n\n"
-    "# LEARNINGS（active のみ）\n\n"
+    "# LEARNINGS（active のみ・要点版）\n\n"
+    "各ルールの見出し・適用条件・例外・検査担当だけを抜き出している。"
+    "Before/After の実例や理由が必要なときは、`LEARNINGS_active_detail.md` を"
+    "ルール ID で grep して該当ブロックだけを読む。\n\n"
 )
+
+# 生成サイクルで読む要点版に残すフィールド
+# （これ以外の行は LEARNINGS_active_detail.md にだけ置く）
+KEEP_FIELDS = ("適用条件", "例外", "検査担当")
+FIELD_RE = re.compile(r"^- ([^:：\s]{1,20})[:：]")
 
 
 RULE_HEADER_RE = re.compile(r"^### (R-\d{4}) \| (\S+) \| (.+)$", re.MULTILINE)
@@ -53,10 +61,43 @@ def extract_active(text: str) -> str:
     return body.strip("\n")
 
 
-def graduation_candidates(text: str, threshold: int) -> list[dict]:
-    """active の全文中，再発回数が `threshold` 以上のルールを列挙する。
+def condense(body: str) -> str:
+    """ルールブロック列から、生成サイクルで必要なフィールドだけを残した要点版を作る。
 
-    `settings.yaml: learnings.graduate_to_guide_after` に達しても，内容が
+    各ブロックの見出し行（`### R-NNNN | ...`）と `KEEP_FIELDS` のフィールドだけを残す。
+    フィールドの継続行（次の `- 名前:` 行が来るまでの行）は、そのフィールドに
+    属するものとして扱う。
+
+    Args:
+        body: `extract_active` が返すルールブロック列。
+
+    Returns:
+        要点版の本文。ブロックの間は空行1つで区切る。
+
+    """
+    out: list[str] = []
+    keep = False
+    for line in body.splitlines():
+        if line.startswith("### "):
+            if out:
+                out.append("")
+            out.append(line)
+            keep = False
+            continue
+        m = FIELD_RE.match(line)
+        if m:
+            keep = m.group(1) in KEEP_FIELDS
+        elif not line.strip():
+            keep = False
+        if keep:
+            out.append(line)
+    return "\n".join(out)
+
+
+def graduation_candidates(text: str, threshold: int) -> list[dict]:
+    """Active の全文中、再発回数が `threshold` 以上のルールを列挙する。
+
+    `settings.yaml: learnings.graduate_to_guide_after` に達しても、内容が
     `config/*.md` のガイドへ反映され `graduated` に移されないまま active に
     残り続けるルール（昇格漏れ）を機械的に検出するためのチェック。
 
@@ -82,6 +123,11 @@ def graduation_candidates(text: str, threshold: int) -> list[dict]:
         count = int(rm.group(1))
         if count >= threshold:
             candidates.append(
-                {"id": rule_id, "category": category, "summary": summary, "count": count}
+                {
+                    "id": rule_id,
+                    "category": category,
+                    "summary": summary,
+                    "count": count,
+                }
             )
     return candidates

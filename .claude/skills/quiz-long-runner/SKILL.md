@@ -19,9 +19,9 @@ disable-model-invocation: true
    - 「続きから」と言われた場合は `work/` の最大 batch 番号を確認し、その次から始める。
 2. `uv run scripts/clip_index.py --rebuild` と `uv run scripts/registry.py rebuild` を実行する。
 3. 未使用クリップの残数を確認する。`uv run scripts/clip_index.py --unused -n 200 | wc -l`
-   残りが `目標バッチ数 × 4` に満たない場合、**その旨を先に人間に伝えてから**始める
+   残りが `目標バッチ数 × primary_candidates`（`config/settings.yaml`）に満たない場合、**その旨を先に人間に伝えてから**始める
    （クリップが尽きたら勝手に web から題材を探してはいけない）。
-4. `LEARNINGS.md` と `config/*.md` を読む。**サイクルごとに読み直す必要はないが、
+4. `config/learnings_active.md` と `config/*.md` のガイドを読む。**サイクルごとに読み直す必要はないが、
    `/quiz-learn` が走った直後は必ず読み直すこと。**
 
 ## ループ
@@ -35,8 +35,8 @@ disable-model-invocation: true
 
 ## 停止条件（終了時刻の前でも止まる）
 
-- 未使用クリップが 4 件を切った → 停止し、クリップの追加を促す
-- 3 サイクル連続で採用数が 2 問以下 → 停止し、原因（クリップの質・LEARNINGS の矛盾・裏取り失敗）を報告
+- 未使用クリップが `primary_candidates` 件を切った → 停止し、クリップの追加を促す
+- 3 サイクル連続で採用数が `target_accepted` の半分以下 → 停止し、原因（クリップの質・LEARNINGS の矛盾・裏取り失敗）を報告
 - 同じエラーが 2 回続いた → 停止して報告
 - 人間から「止めて」と言われた → 現在のサイクルの結果を `work/` に保存してから停止
 

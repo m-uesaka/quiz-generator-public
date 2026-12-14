@@ -10,7 +10,14 @@ import sys
 from collections import Counter
 from typing import TYPE_CHECKING
 
-from quiz_generator.common import ROOT, load_yaml, normalize_answer, work_items
+from quiz_generator.clip_index import canonical_clip_path, load_index
+from quiz_generator.common import (
+    ROOT,
+    is_dropped,
+    load_yaml,
+    normalize_answer,
+    work_items,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -19,6 +26,7 @@ REGISTRY = ROOT / "state" / "registry.yaml"
 SOURCE_DIRS = ["reviewed", "work", "archive"]
 GENRE_SOURCE_DIRS = ["reviewed", "archive"]
 PAST = ROOT / "past_questions.yaml"
+SUBTAG_ALIASES = ROOT / "config" / "subtag_aliases.yaml"
 
 
 def _register_item(
@@ -76,16 +84,17 @@ def _register_item(
             existing["tags"] = tags
 
 
-def _collect_tag_counts() -> Counter:
-    """`reviewed/` `archive/` だけからジャンル（tags）の出現数を数える。
+def _collect_final_entries() -> list[dict]:
+    """`reviewed/` `archive/` だけから、確定済みの問題を名寄せして返す。
 
     `work/`（未レビューの草稿）や `past_questions.yaml`（自分の既存問題の
     重複回避用リスト。ジャンルタグが付いていなかったり、このプロジェクトの
     ジャンル体系と対応していない）を含めると、実際に確定した問題の
-    ジャンル比率が歪むため、確定済みの `reviewed/` `archive/` のみを対象にする。
+    比率が歪むため、確定済みの `reviewed/` `archive/` のみを対象にする。
+    人間が `【削除】` 注記で不採用にした項目も除く。
 
     Returns:
-        タグ名をキーにした出現数の `Counter`。
+        `_register_item` が作る entry の辞書のリスト（最初に登場した順）。
 
     """
     answers: dict[str, list[str]] = {}
@@ -103,13 +112,76 @@ def _collect_tag_counts() -> Counter:
             print(f"skip {path.name}: {e}", file=sys.stderr)
             continue
         for item in work_items(doc):
+            if isinstance(item, dict) and is_dropped(item):
+                continue
             _register_item(item, path, answers, entries, order)
+    return [entries[key] for key in order]
 
+
+def _collect_tag_counts() -> Counter:
+    """確定済みの問題について、ジャンル（`tags` の第1要素）の出現数を数える。
+
+    数えるのは **第1要素だけ**。第2要素以降はサブジャンル（自由記述）で、
+    `歴史` `地理` のようにジャンル名と同じ語が現れるため、全要素を数えると
+    `config/genre_targets.yaml` の目標比率と突き合わせられなくなる。
+    対象は `_collect_final_entries` を参照。
+
+    Returns:
+        ジャンル名をキーにした出現数の `Counter`。
+
+    """
     tag_counts: Counter = Counter()
-    for key in order:
-        for t in entries[key]["tags"]:
-            tag_counts[t] += 1
+    for entry in _collect_final_entries():
+        if entry["tags"]:
+            tag_counts[entry["tags"][0]] += 1
     return tag_counts
+
+
+def load_subtag_groups() -> dict[str, dict]:
+    """`config/subtag_aliases.yaml` の `groups`（サブタグの系統）を読む。
+
+    Returns:
+        系統名をキーにした `{"subtags": [...], "min": int | None}` の辞書
+        （ファイルの記載順）。定義が無ければ空の辞書。
+
+    """
+    if not SUBTAG_ALIASES.exists():
+        return {}
+    doc = load_yaml(SUBTAG_ALIASES) or {}
+    groups: dict[str, dict] = {}
+    for name, raw in (doc.get("groups") or {}).items():
+        spec = raw or {}
+        minimum = spec.get("min")
+        groups[str(name)] = {
+            "subtags": [str(t) for t in (spec.get("subtags") or [])],
+            "min": int(minimum) if minimum is not None else None,
+        }
+    return groups
+
+
+def collect_subtag_group_counts(groups: dict[str, dict]) -> dict[str, dict]:
+    """確定済みの問題について、サブタグの系統ごとの問題数を数える。
+
+    1問の中に同じ系統のサブタグが複数あっても1回と数える。
+    `registry.yaml` には保存せず、呼ぶたびに `reviewed/` `archive/` を読む
+    （系統の定義を変えたとき rebuild し直さなくても反映されるようにするため）。
+
+    Args:
+        groups: `load_subtag_groups` の戻り値。
+
+    Returns:
+        系統名をキーにした `{"count": 問題数, "subtags": Counter(サブタグ→問題数)}`。
+
+    """
+    result = {name: {"count": 0, "subtags": Counter()} for name in groups}
+    for entry in _collect_final_entries():
+        subtags = set(entry["tags"][1:])
+        for name, spec in groups.items():
+            hit = subtags & set(spec["subtags"])
+            if hit:
+                result[name]["count"] += 1
+                result[name]["subtags"].update(hit)
+    return result
 
 
 def collect() -> dict:
@@ -148,6 +220,7 @@ def collect() -> dict:
 
     questions: list[dict] = []
     clip_usage: Counter = Counter()
+    index = load_index()
     for key in order:
         e = entries[key]
         questions.append(
@@ -159,7 +232,11 @@ def collect() -> dict:
             }
         )
         if e["clip"]:
-            clip_usage[e["clip"]] += 1
+            # meta.source_clip の表記揺れ（" - Wikipedia" 等の接尾辞落ち）を
+            # 索引上の正規パスに名寄せしてから数える。生の文字列をキーにすると
+            # clip_index.py --unused 側の path と一致せず、使用回数が常に0の
+            # ままになる。
+            clip_usage[canonical_clip_path(index, e["clip"]) or e["clip"]] += 1
 
     return {
         "generated_at": dt.datetime.now().astimezone().isoformat(timespec="seconds"),

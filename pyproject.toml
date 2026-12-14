@@ -39,3 +39,11 @@ select = [
 # D400/D415 は docstring 一文目が「。」で終わっていても ASCII の句読点扱いされず
 # 誤検知するため対象外にする
 ignore = ["RUF001", "RUF002", "RUF003", "D400", "D415"]
+
+[tool.ruff.lint.per-file-ignores]
+# テストは問題文の例をそのまま書くので行が長く、件数の比較に数値をそのまま使う。
+# 関数名で内容が分かるものに docstring は求めない
+"tests/**" = ["E501", "PLR2004", "D103"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

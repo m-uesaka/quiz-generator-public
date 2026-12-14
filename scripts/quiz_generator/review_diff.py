@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import difflib
 
-from quiz_generator.common import normalize_answer
+from quiz_generator.common import is_dropped, normalize_answer
 
 TEXT_FIELDS = ["question", "answer", "spell"]
 LIST_FIELDS = ["tags", "comments"]
@@ -57,10 +57,38 @@ def create_inline_diff(string_before_change: str, string_after_change: str) -> s
     return " ".join(out)
 
 
+def _apply_drop_marks(
+    pairs: list[tuple[int | None, int | None, str]],
+    dropped_reviewed_questions: set[int],
+) -> list[tuple[int | None, int | None, str]]:
+    """`【削除】` 注記のついた reviewed 側の項目との対応を `"removed"` に倒す。
+
+    Args:
+        pairs: `pair_items` が組んだ対応づけ。
+        dropped_reviewed_questions: `【削除】` 注記がある reviewed 側の index の集合。
+
+    Returns:
+        `how` を差し替えた対応づけ。元になった問題が output/ 側に無い
+        `【削除】` 注記（報告のしようがないもの）は取り除く。
+
+    """
+    resolved = []
+    for base_question_index, reviewed_question_index, how in pairs:
+        if reviewed_question_index not in dropped_reviewed_questions:
+            resolved.append((base_question_index, reviewed_question_index, how))
+        elif base_question_index is not None:
+            resolved.append((base_question_index, reviewed_question_index, "removed"))
+    return resolved
+
+
 def pair_items(
     base_questions_list: list[dict], reviewed_questions_list: list[dict]
 ) -> list[tuple[int | None, int | None, str]]:
     """答え一致 → 問題文の類似度 → 残りは追加/削除、の順で対応づける。
+
+    `reviewed/` 側に残っていても、`comments` に `【削除】` 注記が付いた項目は
+    人間が不採用にしたものとして `"removed"` に倒す（削除理由を書き残すための
+    運用。`CLAUDE.md`「レビュー時の記法」を参照）。
 
     Args:
         base_questions_list: 生成された YAML（output/）の問題リスト。
@@ -69,11 +97,19 @@ def pair_items(
     Returns:
         `(base_index, rev_index, how)` のタプルのリスト。`how` は
         `"answer"` / `"question(比率)"` / `"removed"` / `"added"` のいずれか。
-        `removed` の場合 `rev_index` は `None`、`added` の場合
-        `base_index` は `None`。
+        `removed` の場合、項目ごと消されていれば `rev_index` は `None`、
+        `【削除】` 注記付きで残っていればその項目の index が入る（呼び出し側は
+        そこから削除理由を読める）。`added` の場合 `base_index` は `None`。
 
     """
     pairs, used_reviewed_questions = [], set()
+    dropped_reviewed_questions = {
+        reviewed_question_index
+        for reviewed_question_index, reviewed_question in enumerate(
+            reviewed_questions_list
+        )
+        if is_dropped(reviewed_question)
+    }
 
     reviewed_by_answer: dict[str, list[int]] = {}
     for reviewed_question_index, reviewed_question in enumerate(
@@ -134,7 +170,8 @@ def pair_items(
     for reviewed_question_index in range(len(reviewed_questions_list)):
         if reviewed_question_index not in used_reviewed_questions:
             pairs.append((None, reviewed_question_index, "added"))
-    return pairs
+
+    return _apply_drop_marks(pairs, dropped_reviewed_questions)
 
 
 def guess_hint_tag(

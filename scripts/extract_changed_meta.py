@@ -14,6 +14,12 @@ quiz-learner は `state/diff-batchNNN.yaml`（何が変わったか）に加え�
 reviewed.yaml を突き合わせ、修正・削除された項目の `meta` だけを出力する
 （無修正の項目・追加された項目は含めない。追加項目は work 側に元データがない）。
 
+reviewed/ は output/（`export_yaml.py` が work/ を変換したもの）を人間が編集した
+ファイルなので、work/ の項目は `export_yaml.py` と同じ変換（不採用項目の除外、
+`to_schema` による出典行の追記など）を通してから比較する。生の work/ と比べると、
+エクスポート時に comments へ足される「出典: ...」の行が全項目で差分になり、
+無修正の項目まで `modified` として出てしまう。
+
 使い方:
     uv run scripts/extract_changed_meta.py work/batch001.yaml reviewed/batch001.yaml
 """
@@ -25,10 +31,39 @@ from pathlib import Path
 
 import typer
 import yaml
-from quiz_generator.common import ROOT, dump_yaml, load_yaml, work_items
+from quiz_generator.common import (
+    ROOT,
+    dump_yaml,
+    extract_drop_reason,
+    is_dropped,
+    load_settings,
+    load_yaml,
+    work_items,
+)
+from quiz_generator.export_yaml import to_schema
 from quiz_generator.review_diff import pair_items, return_structured_diff_per_question
 
 app = typer.Typer(add_completion=False)
+
+
+def _exported_items(items: list[dict]) -> list[dict]:
+    """work/ の項目のうち、`export_yaml.py` が output/ に書き出すものだけを返す。
+
+    Args:
+        items: `work/*.yaml` の問題リスト（`meta` を含む）。
+
+    Returns:
+        `【削除】` 注記付きの項目と `meta.status` が `accepted` でない項目を
+        除いたリスト。これらは output/ に出ないので、残すと reviewed/ に
+        対応する項目がなく `removed` と誤判定される。
+
+    """
+    return [
+        item
+        for item in items
+        if not is_dropped(item)
+        and str((item.get("meta") or {}).get("status", "accepted")) == "accepted"
+    ]
 
 
 @app.command(help=__doc__)
@@ -50,27 +85,35 @@ def main(
         SystemExit: `work` に問題が1つも含まれていない場合。
 
     """
-    work_list = work_items(load_yaml(Path(work)))
+    work_list = _exported_items(work_items(load_yaml(Path(work))))
     rev_list = work_items(load_yaml(Path(revised)))
     if not work_list:
         sys.exit(f"{work} に問題が入っていません")
 
+    # 比較は output/ 相当の形に揃えてから行う（meta は元の work 項目から取る）
+    include_sources = bool(
+        (load_settings().get("output") or {}).get("include_sources_in_comments", True)
+    )
+    base_list = [to_schema(item, include_sources) for item in work_list]
+
     results = []
-    for i, j, how in pair_items(work_list, rev_list):
+    for i, j, how in pair_items(base_list, rev_list):
         if how == "added":
             continue
         if how == "removed":
             item = work_list[i]
-            results.append(
-                {
-                    "id": item.get("id"),
-                    "answer": item.get("answer"),
-                    "match": "removed",
-                    "meta": item.get("meta"),
-                }
-            )
+            entry = {
+                "id": item.get("id"),
+                "answer": item.get("answer"),
+                "match": "removed",
+            }
+            reason = extract_drop_reason(rev_list[j]) if j is not None else None
+            if reason:
+                entry["drop_reason"] = reason
+            entry["meta"] = item.get("meta")
+            results.append(entry)
             continue
-        fields = return_structured_diff_per_question(work_list[i], rev_list[j])
+        fields = return_structured_diff_per_question(base_list[i], rev_list[j])
         if not fields:
             continue
         item = work_list[i]

@@ -5,8 +5,8 @@
 などの全文はここに置く（`watch`/`expired` を `LEARNINGS_watch_detail.md` に、`graduated` を
 `LEARNINGS_graduated.md` に退避しているのと同じ方式）。
 
-**生成系エージェント（clip-scout/quiz-writer/quiz-style-reviewer/quiz-final-editor）はこのファイルを
-直接読まない。** 毎サイクル読むのは `config/learnings_active.md`（このファイルから自動生成される抜粋）
+**生成系エージェント（clip-scout/quiz-writer/quiz-rule-checker/quiz-change-auditor/quiz-final-editor）はこのファイルを
+直接読まない。** 毎サイクル読むのは `config/learnings_active.md`（このファイルから自動生成される要点版）
 であり、これは `scripts/extract_active_learnings.py` が再生成する。
 
 更新は `quiz-learner`（`.claude/agents/quiz-learner.md`）が行う。新しい観測を active として追加するとき

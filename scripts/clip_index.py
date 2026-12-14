@@ -9,7 +9,7 @@
     uv run scripts/clip_index.py --rebuild
     uv run scripts/clip_index.py --unused -n 30
     uv run scripts/clip_index.py --unused -n 30 --tag 技術
-    uv run scripts/clip_index.py --mark-used "大倧教 - Wikipedia.md"
+    uv run scripts/clip_index.py --mark-used "南部鉄器 - Wikipedia.md"
 
 `--mark-used` は、settings.yaml の `paths.used_tag`（既定 "question_made"）タグを
 実際の Obsidian クリップファイルの frontmatter に書き込む。このタグが付いたクリップは
