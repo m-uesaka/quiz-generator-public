@@ -121,6 +121,7 @@ items:
   最後に見逃したもの（active ルールは `quiz-rule-checker`、ガイドは `quiz-style-reviewer`、
   criteria は `quiz-final-editor`、題材選びは `clip-scout`）。`overcorrection` は、その変更を入れた工程。
 - `auditor` は、change-auditor が `残す` とした変更なら `kept`、`調整する` とした変更なら `adjusted`。
+  `meta.notes` の `【変更記録】` の行（残した／調整した・発生工程・変更前後の句）で判断し、`stage` もここから取る。
   change-auditor の後に入った変更は null。
 - `lint` は、`uv run scripts/lint_questions.py output/batchNNN.yaml --format yaml` の指摘のうち、
   人間が直した箇所そのものを指すものがあれば書く。

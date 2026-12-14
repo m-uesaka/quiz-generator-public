@@ -87,7 +87,7 @@ items:
         style_reviewer: "pass: ..."
         rule_checker: "pass"
         change_auditor: "pass"
-      notes: ""          # 確定レコードの notes をそのまま残す
+      notes: ""          # 確定レコードの notes をそのまま残す（【変更記録】の行も消さない）
 ```
 
 `fact_checker: "not_run"` の問題は、人間のレビューで裏取りされるまで事実未検証であることを
