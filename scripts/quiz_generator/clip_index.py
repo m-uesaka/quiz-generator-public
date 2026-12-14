@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import re
 import sys
+import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -106,8 +108,31 @@ def build_index(settings: dict) -> list[dict]:
     return entries
 
 
+def nfc(s: str) -> str:
+    """ファイル名を Unicode 正規化形 NFC に揃える。
+
+    macOS のファイルシステムは濁点・半濁点を分解した NFD でファイル名を
+    返すため、`clip_index.yaml` の `path` は NFD になりやすい。一方で
+    `work/batchNNN.yaml` の `meta.source_clip` は LLM やエディタ経由で
+    NFC のまま書かれる。両者を素の文字列比較で突き合わせると、見た目が
+    同じでも一致せず、`--mark-used` が「クリップが見つかりません」で
+    落ちたり、`--unused` の使用回数が常に0のままになったりする。
+
+    Args:
+        s: 正規化する文字列。
+
+    Returns:
+        NFC に正規化した文字列。
+
+    """
+    return unicodedata.normalize("NFC", s)
+
+
 def used_counts() -> dict[str, int]:
     """既出レジストリからクリップごとの使用回数を取得する。
+
+    キーは `nfc` で正規化して返す（`meta.source_clip` 由来の NFC と
+    `clip_index.yaml` の `path` 由来の NFD を突き合わせられるようにするため）。
 
     Returns:
         クリップの相対パスをキー、使用回数を値とする辞書。レジストリが
@@ -117,7 +142,7 @@ def used_counts() -> dict[str, int]:
     if not REGISTRY.exists():
         return {}
     reg = load_yaml(REGISTRY) or {}
-    return dict(reg.get("clip_usage") or {})
+    return {nfc(str(k)): v for k, v in (reg.get("clip_usage") or {}).items()}
 
 
 def cmd_rebuild(settings: dict) -> None:
@@ -176,7 +201,7 @@ def cmd_unused(
     for c in data.get("clips", []):
         if not include_used and used_tag in c.get("tags", []):
             continue
-        cnt = used.get(c["path"], 0)
+        cnt = used.get(nfc(c["path"]), 0)
         if cnt >= cap:
             continue
         if tag and tag not in c.get("tags", []):
@@ -193,11 +218,55 @@ def cmd_unused(
         print("条件に合う未使用クリップがありません。", file=sys.stderr)
 
 
+class AmbiguousClipError(Exception):
+    """接尾辞を無視した照合で複数のクリップが該当し、1件に絞れなかった。"""
+
+    def __init__(self, name: str, candidates: list[str]) -> None:
+        """該当したクリップ名を保持したまま例外を組み立てる。
+
+        Args:
+            name: 照合しようとした `meta.source_clip` の文字列。
+            candidates: 該当した索引上のパスのリスト。
+
+        """
+        self.name = name
+        self.candidates = candidates
+        super().__init__(
+            f"クリップ名が曖昧です: {name!r} は次の {len(candidates)} 件に該当します: "
+            + ", ".join(candidates)
+        )
+
+
+def base_stem(name: str) -> str:
+    """クリップ名から末尾の " - Wikipedia" 等の接尾辞を落とした比較用キーを作る。
+
+    Obsidian の web クリップは元ページのタイトルをそのままファイル名にするため
+    `南部鉄器 - Wikipedia.md` のようにサイト名の接尾辞が付く。一方 `meta.source_clip`
+    には接尾辞を省いた `南部鉄器.md` が書かれがちで、素の文字列比較では一致しない。
+    全角半角・大小文字・アンダースコアと空白の差も吸収する。
+
+    Args:
+        name: クリップのファイル名またはパス。
+
+    Returns:
+        比較用に正規化した文字列。
+
+    """
+    stem = Path(nfc(name)).stem
+    stem = stem.split(" - ")[0]
+    stem = unicodedata.normalize("NFKC", stem)
+    return re.sub(r"[\s_]+", " ", stem).strip().lower()
+
+
 def find_clip_entry(data: dict, name: str) -> dict | None:
     """索引から `name` に対応するクリップエントリを探す。
 
-    完全一致 → 大小文字を無視した一致 → ファイル名(stem)・title 一致の
-    順に緩く照合する。
+    完全一致 → Unicode 正規化(NFC)した一致 → 大小文字を無視した一致 →
+    ファイル名(stem)・title 一致 → 接尾辞を落とした照合、の順に緩く照合する。
+    NFC 段は macOS の NFD ファイル名と `meta.source_clip` の NFC 表記を
+    突き合わせるためのもの（`nfc` の説明を参照）。最後の段は
+    `南部鉄器.md` → `南部鉄器 - Wikipedia.md` のような接尾辞落ちを救う
+    （`base_stem` の説明を参照）。
 
     Args:
         data: `state/clip_index.yaml` を読み込んだ索引データ。
@@ -206,18 +275,37 @@ def find_clip_entry(data: dict, name: str) -> dict | None:
     Returns:
         見つかったエントリの辞書。見つからなければ `None`。
 
+    Raises:
+        AmbiguousClipError: 接尾辞を落とした照合で2件以上が該当した場合。
+            誤ったクリップに使用済みタグを付けないよう、黙って1件を選ばない。
+
     """
     clips = data.get("clips", [])
     for c in clips:
         if c["path"] == name:
             return c
+    # 濁点・半濁点の合成/分解（NFC/NFD）の揺れに寛容な照合
+    name_nfc = nfc(name)
+    for c in clips:
+        if nfc(c["path"]) == name_nfc:
+            return c
     # 拡張子・大小文字の揺れなどに寛容な二次照合
     for c in clips:
-        if c["path"].lower() == name.lower():
+        if nfc(c["path"]).lower() == name_nfc.lower():
             return c
     for c in clips:
-        if Path(c["path"]).stem == Path(name).stem or c.get("title") == name:
+        if (
+            Path(nfc(c["path"])).stem == Path(name_nfc).stem
+            or nfc(str(c.get("title", ""))) == name_nfc
+        ):
             return c
+    # 末尾の " - Wikipedia" 等を落とした照合（曖昧なら選ばずエラーにする）
+    key = base_stem(name)
+    candidates = [c for c in clips if base_stem(c["path"]) == key]
+    if len(candidates) == 1:
+        return candidates[0]
+    if len(candidates) > 1:
+        raise AmbiguousClipError(name, sorted(nfc(c["path"]) for c in candidates))
     return None
 
 
@@ -230,13 +318,20 @@ def cmd_mark_used(settings: dict, name: str) -> None:
             相対パス（またはタイトル）。
 
     Raises:
-        SystemExit: 索引内に対応するクリップが見つからない場合。
+        SystemExit: 索引内に対応するクリップが見つからない場合、または
+            接尾辞を無視した照合で複数件に該当して1件に絞れない場合。
 
     """
     if not INDEX.exists():
         cmd_rebuild(settings)
     data = load_yaml(INDEX) or {}
-    entry = find_clip_entry(data, name)
+    try:
+        entry = find_clip_entry(data, name)
+    except AmbiguousClipError as e:
+        sys.exit(
+            f"{e}\nmeta.source_clip に clip_index.yaml の path を"
+            "そのまま書いてください。"
+        )
     if entry is None:
         sys.exit(
             f"クリップが見つかりません: {name!r}\n"
@@ -246,15 +341,83 @@ def cmd_mark_used(settings: dict, name: str) -> None:
             "実際のファイル名を確認できます）。"
         )
 
+    changed = mark_entry_used(settings, entry)
+    dump_yaml(data, INDEX)
+
     used_tag = used_tag_of(settings)
-    abspath = Path(entry["abspath"])
-    changed = add_frontmatter_tag(abspath, used_tag)
-
-    if used_tag not in entry.get("tags", []):
-        entry.setdefault("tags", []).append(used_tag)
-        dump_yaml(data, INDEX)
-
     if changed:
-        print(f"タグ付けしました: {entry['path']} に「{used_tag}」を追加 -> {abspath}")
+        print(
+            f"タグ付けしました: {entry['path']} に「{used_tag}」を追加"
+            f" -> {entry['abspath']}"
+        )
     else:
         print(f"既にタグ済みでした: {entry['path']}（「{used_tag}」）")
+
+
+def load_index(settings: dict | None = None) -> dict:
+    """`state/clip_index.yaml` を読み込む。
+
+    索引がまだ無く `settings` が渡されていれば、その場で作り直す。
+
+    Args:
+        settings: `config/settings.yaml` を読み込んだ設定辞書。
+            `None` の場合、索引が無ければ空の辞書を返す（再構築しない）。
+
+    Returns:
+        索引データ。索引が無く再構築もしない場合は空の辞書。
+
+    """
+    if not INDEX.exists():
+        if settings is None:
+            return {}
+        cmd_rebuild(settings)
+    return load_yaml(INDEX) or {}
+
+
+def canonical_clip_path(data: dict, name: str) -> str | None:
+    """`meta.source_clip` の表記揺れを索引上の正規パスに名寄せする。
+
+    `clip_usage` の集計キーと `clip_index.yaml` の `path` を必ず一致させる
+    ために使う（両者がズレると、そのクリップの使用回数が常に0のままになり
+    `--unused` が使用済みクリップを再提示してしまう）。
+
+    Args:
+        data: `state/clip_index.yaml` を読み込んだ索引データ。
+        name: `meta.source_clip` に書かれた文字列。
+
+    Returns:
+        索引の `path`。索引に対応するクリップが無い場合と、接尾辞を無視した
+        照合で複数件に該当して1件に絞れない場合は `None`
+        （呼び出し側は元の文字列のまま扱う）。
+
+    """
+    try:
+        entry = find_clip_entry(data, name)
+    except AmbiguousClipError:
+        return None
+    return str(entry["path"]) if entry else None
+
+
+def mark_entry_used(settings: dict, entry: dict) -> bool:
+    """索引エントリが指すクリップ本体に使用済みタグを付ける（冪等）。
+
+    索引データ（`entry` を含む辞書）の `tags` も同時に更新するが、
+    `state/clip_index.yaml` への書き出しは呼び出し側の責務とする
+    （複数件をまとめてタグ付けするとき、書き出しを1回で済ませるため）。
+
+    Args:
+        settings: `config/settings.yaml` を読み込んだ設定辞書。
+        entry: `find_clip_entry` が返した索引エントリ（更新される）。
+
+    Returns:
+        実際にクリップ本体を書き換えたら `True`、既にタグ済みなら `False`。
+
+    Raises:
+        ValueError: クリップに frontmatter が無い、または閉じられていない場合。
+
+    """
+    used_tag = used_tag_of(settings)
+    changed = add_frontmatter_tag(Path(entry["abspath"]), used_tag)
+    if used_tag not in entry.get("tags", []):
+        entry.setdefault("tags", []).append(used_tag)
+    return changed
