@@ -44,6 +44,16 @@ uv run scripts/extract_changed_meta.py work/batchNNN.yaml reviewed/batchNNN.yaml
 
 `hints` はスクリプトの機械的な推定にすぎない。鵜呑みにせず自分で分類する。
 
+### 人間が書いた注記を最優先で読む
+
+人間は `reviewed/` を編集するとき、意図を `comments` の注記として書き残す（`CLAUDE.md`「レビュー時の記法」）。
+推測より強い一次情報なので、必ず先に拾う。
+
+- `match: removed` の項目の `drop_reason` は、**人間が明記した削除理由**。推測で置き換えず、ルール化の根拠にする。
+- `match: modified` の項目の `fields.comments.added` にある `【レビュー】…` の行は、修正意図の説明。
+  問題の解説が増えたものとして数えない。
+- 注記の無い修正・削除だけ、仮説を立てるか §3(c) で質問する。理由が書かれているものに質問枠を使わない。
+
 ## 3. 分類する — ここが一番大事
 
 各差分を次の 3 つに仕分ける。
@@ -76,6 +86,46 @@ uv run scripts/extract_changed_meta.py work/batchNNN.yaml reviewed/batchNNN.yaml
 > これは(1) 事実として誕生≠発売だったからですか、(2) 商品には「発売」を使う方針ですか？
 
 聞けない状況（非対話実行）なら `watch` に「意図不明」と明記して置く。
+
+## 3-2. 修正の原因を記録する（`state/miss-batchNNN.yaml`）
+
+ルールにするかどうかとは別に、**修正・削除1件ごとに、なぜ生成物がそうなったか**を記録する。
+チェック工程の改善が効いたかを、バッチをまたいで数字で確かめるため。`scripts/miss_stats.py` が集計する。
+
+```yaml
+batch: batch001
+items:
+  - id: batch001-01              # work/ の id（分からなければ省略）
+    answer: 南部鉄器
+    change: modified             # modified | removed
+    cause: missed_rule           # 下の表の6種類のどれか
+    rules: []                    # 関係するルール ID（ガイドの規則だけなら []）
+    stage: quiz-style-reviewer   # その状態を作った工程
+    check_item: 検査項目 2        # 対応する検査項目・ルール ID。無ければ null
+    lint: null                   # lint がこの修正箇所を指していたら、そのコード（L03 など）
+    auditor: null                # overcorrection のとき、change-auditor の扱い（kept | adjusted）
+    note: 前フリより先に確定情報が出ていた
+```
+
+| cause | 当てはまるとき |
+| --- | --- |
+| `missed_rule` | 生成時点で active ルールかガイドに規則があり、守られていれば修正は要らなかった |
+| `overcorrection` | 前工程が入れた変更を、人間が戻した・弱めた |
+| `new_preference` | 生成時点で規則が無かった（watch のルールの再発も含む） |
+| `fact` | 事実の誤り・不正確さを直した |
+| `item_specific` | その問題だけの修正 |
+| `unknown` | 注記がなく、意図も推定できない |
+
+- 原因が複数あるときは、人間の注記が主に言っているものを選ぶ。
+- `stage` は `missed_rule` と `overcorrection` で必ず書く。`missed_rule` は、その規則を検査する工程のうち
+  最後に見逃したもの（active ルールは `quiz-rule-checker`、ガイドは `quiz-style-reviewer`、
+  criteria は `quiz-final-editor`、題材選びは `clip-scout`）。`overcorrection` は、その変更を入れた工程。
+- `auditor` は、change-auditor が `残す` とした変更なら `kept`、`調整する` とした変更なら `adjusted`。
+  change-auditor の後に入った変更は null。
+- `lint` は、`uv run scripts/lint_questions.py output/batchNNN.yaml --format yaml` の指摘のうち、
+  人間が直した箇所そのものを指すものがあれば書く。
+- 修正・削除が無いバッチでも `items: []` で書く。
+- 書いたら `uv run scripts/miss_stats.py --last 5` を実行し、警告が出ないことを確かめる。
 
 ## 4. LEARNINGS.md を更新する
 
@@ -119,7 +169,8 @@ uv run scripts/extract_changed_meta.py work/batchNNN.yaml reviewed/batchNNN.yaml
   2. `LEARNINGS.md` の `## active` テーブルから該当行を削除し、`## graduated` セクションの表に
      1行だけ追加する（ID / カテゴリ / 一行要約 / ガイド参照 / superseded_by）。
 - 既存ルールと矛盾する新ルールが出たら、古い方に `superseded_by: R-NNNN` を書いて `graduated` に落とす。
-- `active` が `max_active_rules` を超えたら、似たルールを統合する。
+- `active` が `max_active_rules` に達したら、まずガイドへ graduated 化できるルールが無いかを見る。
+  似たルールの統合は、graduated 化できるものが無いときの次善策とする（統合を重ねると1本が長くなるため）。
 - **昇格・統合・削除・失効で ID を動かしたら、そのつど次のコマンドで旧ファイルに古い状態のエントリが
   残っていないか確認する（削除し忘れの検出）。**
   `LEARNINGS.md`・`LEARNINGS_active_detail.md`・`LEARNINGS_watch_detail.md`・`LEARNINGS_graduated.md`
@@ -147,6 +198,9 @@ uv run scripts/extract_changed_meta.py work/batchNNN.yaml reviewed/batchNNN.yaml
 ```bash
 grep -ohE "R-[0-9]{4}" LEARNINGS.md LEARNINGS_active_detail.md LEARNINGS_watch_detail.md LEARNINGS_graduated.md | sort -u | tail -1
 ```
+
+**`適用条件` は単独で読んで分かるように書く。** 生成エージェントが読む要点版（`config/learnings_active.md`）には
+見出し・`適用条件`・`例外`・`検査担当` しか載らない。「上の例のように」など、他のフィールドを指す書き方をしない。
 
 ### 追記を積み増さない
 
@@ -181,8 +235,10 @@ uv run scripts/extract_active_learnings.py
    索引表に1行追加）を行う。
 3. ガイドにまだ書かれていなければ、ルールの内容を該当ガイドへ本文として書き足してから
    同様に graduated 化する。
-4. 「このルールは運用・ツール連携の手順であり、対応する `config/*.md` ガイドが
-   そもそも存在しない」（例: `registry.py check` の徹底や `source_clip` の記録方法など、
+4. ルールの内容が `scripts/` の検証・自動化で機械的に守られるようになった場合も graduated 化する
+   （ガイド参照欄には反映先のスクリプトと関数名を書く）。
+5. 「このルールは運用・ツール連携の手順であり、対応する `config/*.md` ガイドが
+   そもそも存在しない」（例: `registry.py check` の徹底など、
    `.claude/agents/*.md` 側の手順に既に反映されている類のルール）と判断した場合に限り、
    graduated 化を見送ってよい。ただしその判断は必ず報告（§6）に一言書き、黙って
    `[WARN]` を無視しない。
@@ -217,6 +273,7 @@ uv run scripts/extract_active_learnings.py
 - 追加したルール ID と一行要約
 - 昇格・統合・廃止したルール
 - 人間に確認したいこと（あれば）
+- 修正の原因の内訳（`miss_stats.py --last 5` の表と、どの工程に集中しているかを1〜2文）
 - **どのエージェントの指示を直すべきかの提案**
   （例: 修正の 7 割が style だった → `quiz-style-reviewer.md` の検査項目が足りていない）
 
@@ -226,8 +283,10 @@ uv run scripts/extract_active_learnings.py
 - 1 件の修正から大げさな一般則を作ること（それは `watch` 止まり）。
 - 人間が消した問題を「不採用の理由が分からないから」と無視すること。
   削除は最も強いシグナルなので、必ず仮説を立てるか質問する。
+- `drop_reason` や `【レビュー】` 注記に書かれた理由を、自分の仮説で上書きすること。
 - `output/` や `reviewed/` を書き換えること。あなたが書くのは `LEARNINGS.md`・`LEARNINGS_active_detail.md`・
-  `LEARNINGS_watch_detail.md`・`LEARNINGS_graduated.md`・`LEARNINGS_history.md`・`config/` だけ。
+  `LEARNINGS_watch_detail.md`・`LEARNINGS_graduated.md`・`LEARNINGS_history.md`・`config/`・
+  `state/diff-*.yaml`・`state/miss-*.yaml` だけ。
 - `LEARNINGS_graduated.md` に新規ルールを直接書き足すこと。必ず `watch`/`active` を経由してから graduated 化する。
 - 索引表と全文ブロックの片方だけを更新すること（§4参照。必ずセットで動かす）。
 - 既存ルールへの新しい観測を「追記（日付）: 」の形で積み増すこと（§4「追記を積み増さない」参照）。
