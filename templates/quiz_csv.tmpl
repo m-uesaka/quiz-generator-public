@@ -1,0 +1,6 @@
+{{- /* CSV 出力用テンプレート（quiz-yaml-go v2 の -template で指定する）。
+  列: question,answer,spell,criteria.ok,criteria.ng,criteria.repeat,tags
+  criteria の各リストと tags は「／」で区切る。csvRowSafe で CSV injection 対策を行う。 */ -}}
+{{csvRow "question" "answer" "spell" "criteria.ok" "criteria.ng" "criteria.repeat" "tags"}}
+{{range .Items}}{{$ok := ""}}{{$ng := ""}}{{$repeat := ""}}{{with .Criteria}}{{$ok = join .OK "／"}}{{$ng = join .NG "／"}}{{$repeat = join .Repeat "／"}}{{end}}{{csvRowSafe .Question .Answer .Spell $ok $ng $repeat (join .Tags "／")}}
+{{end -}}
