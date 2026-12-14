@@ -17,17 +17,19 @@
     uv run scripts/check_tags.py subtags-fix --target all --dry-run
     uv run scripts/check_tags.py subtags-fix --target all   # 正規化表で書き換え
 
-`fix` は `tags:` ブロックの**第1要素の行だけ**を書き換え、元の値はサブタグとして
-直後に残す（情報を落とさないため）。YAML 全体を再整形しないので差分が小さい。
+ブロック形式（`- 値` を並べる）とフロー形式（`tags: [値, 値]`）のどちらも扱う。
 
-`subtags-fix` は `tags:` ブロックの**第2要素以降の行だけ**を書き換える。正規化表の
+`fix` は `tags` の**第1要素だけ**を書き換え、元の値はサブタグとして直後に残す
+（情報を落とさないため）。YAML 全体を再整形しないので差分が小さい。
+
+`subtags-fix` は `tags` の**第2要素以降だけ**を書き換える。正規化表の
 `drop` → `split` → `aliases` の順に当て、第1タグと同じ語や重複は1つにまとめる。
 """
 
 from __future__ import annotations
 
-import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import typer
@@ -44,9 +46,6 @@ TARGET_DIRS = {
     "final": ["reviewed", "archive"],
     "all": ["work", "reviewed", "archive"],
 }
-
-TAGS_HEADER = re.compile(r"^(\s*)tags:\s*$")
-TAG_ITEM = re.compile(r"^(\s*)-\s+(.*?)\s*$")
 
 app = typer.Typer(add_completion=False, help=__doc__)
 
@@ -82,55 +81,125 @@ def iter_files(target: str) -> list[Path]:
     return files
 
 
-def tag_blocks(lines: list[str]) -> list[list[int]]:
-    """各 `tags:` ブロックの要素の行番号を、ブロックごとに返す。
+@dataclass
+class TagList:
+    """1つの `tags` の並びと、ファイル内での位置。
 
-    要素はヘッダと同じ深さ（`tags:` の直下に `- ` を揃える書き方）でも、より深くても
-    よい。最初の要素と同じインデントの `- ` 行が続くあいだを1つのブロックとみなす。
-
-    Args:
-        lines: ファイルを行に分割したもの（改行を含まない）。
-
-    Returns:
-        ブロックごとの、タグが書かれている行のインデックスのリスト（空のブロックは含めない）。
-
-    """
-    blocks: list[list[int]] = []
-    for i, line in enumerate(lines):
-        header = TAGS_HEADER.match(line)
-        if not header:
-            continue
-        header_indent = len(header.group(1))
-        first = TAG_ITEM.match(lines[i + 1]) if i + 1 < len(lines) else None
-        if not first or len(first.group(1)) < header_indent:
-            continue
-        item_indent = len(first.group(1))
-        block = [i + 1]
-        for j in range(i + 2, len(lines)):
-            item = TAG_ITEM.match(lines[j])
-            if not item or len(item.group(1)) != item_indent:
-                break
-            block.append(j)
-        blocks.append(block)
-    return blocks
-
-
-def first_tag_lines(lines: list[str]) -> list[int]:
-    """各 `tags:` ブロックの第1要素の行番号を返す。
-
-    Args:
-        lines: ファイルを行に分割したもの（改行を含まない）。
-
-    Returns:
-        第1タグが書かれている行のインデックスのリスト。
+    Attributes:
+        line: 第1要素の行番号（1始まり）。
+        values: タグの値（引用符・エスケープを YAML として復号したもの）。
+        spans: 各タグの、ファイル全体の文字列での `(開始, 終了)` 位置。
+        flow: フロー形式（`[a, b]`）なら、並び全体の `(開始, 終了)` 位置。
+            ブロック形式なら `None`。
 
     """
-    return [block[0] for block in tag_blocks(lines)]
+
+    line: int
+    values: list[str]
+    spans: list[tuple[int, int]]
+    flow: tuple[int, int] | None
 
 
-def tag_value(line: str) -> str:
-    """`- 値` の行から値を取り出す（前後の引用符は外す）。"""
-    return TAG_ITEM.match(line).group(2).strip("'\"")
+def _tags_nodes(node: yaml.Node | None, seen: set[int]) -> list[yaml.SequenceNode]:
+    """YAML のノード木から、キーが `tags` のリストを再帰的に集める。"""
+    if node is None or id(node) in seen:
+        return []
+    seen.add(id(node))
+    found: list[yaml.SequenceNode] = []
+    if isinstance(node, yaml.SequenceNode):
+        for child in node.value:
+            found += _tags_nodes(child, seen)
+    elif isinstance(node, yaml.MappingNode):
+        for key, value in node.value:
+            if key.value == "tags" and isinstance(value, yaml.SequenceNode):
+                if id(value) not in seen:
+                    seen.add(id(value))
+                    found.append(value)
+            else:
+                found += _tags_nodes(value, seen)
+    return found
+
+
+def find_tag_lists(text: str) -> list[TagList]:
+    """ファイル内の `tags` をすべて、書かれている順に返す。
+
+    空のリストと、文字列や数値以外の要素を含むリストは対象にしない。
+
+    Args:
+        text: YAML ファイルの内容。
+
+    Returns:
+        `TagList` のリスト。
+
+    """
+    out: list[TagList] = []
+    for node in _tags_nodes(yaml.compose(text, Loader=yaml.SafeLoader), set()):
+        items = node.value
+        if not items or not all(isinstance(n, yaml.ScalarNode) for n in items):
+            continue
+        flow = (node.start_mark.index, node.end_mark.index) if node.flow_style else None
+        out.append(
+            TagList(
+                line=items[0].start_mark.line + 1,
+                values=[str(n.value) for n in items],
+                spans=[(n.start_mark.index, n.end_mark.index) for n in items],
+                flow=flow,
+            )
+        )
+    return sorted(out, key=lambda t: t.spans[0][0])
+
+
+def quote_tag(value: str) -> str:
+    """タグを、ブロック・フローのどちらに置いても同じ文字列に読める形にする。"""
+    try:
+        if yaml.safe_load(f"[{value}]") == [value]:
+            block = yaml.safe_load(f"- {value}")
+            if block == [value]:
+                return value
+    except yaml.YAMLError:
+        pass
+    return "'" + value.replace("'", "''") + "'"
+
+
+def rewrite_tags(text: str, tags: TagList, replaced: list[list[str]]) -> str:
+    """1つの `tags` を書き換えた全文を返す。
+
+    値が変わらない要素は、引用符も含めて元の表記のまま残す。
+
+    Args:
+        text: YAML ファイルの内容。
+        tags: 書き換える `tags`。
+        replaced: 各要素の置き換え後の値（空なら削除、複数なら直後に追加）。
+
+    Returns:
+        書き換え後の全文。
+
+    """
+    rendered = [
+        [text[start:end]] if new == [old] else [quote_tag(v) for v in new]
+        for old, new, (start, end) in zip(
+            tags.values, replaced, tags.spans, strict=True
+        )
+    ]
+    if tags.flow:
+        start, end = tags.flow
+        inner = ", ".join(v for group in rendered for v in group)
+        return f"{text[:start]}[{inner}]{text[end:]}"
+    # 後ろから直すと位置がずれない
+    for group, (start, end) in reversed(list(zip(rendered, tags.spans, strict=True))):
+        line_start = text.rfind("\n", 0, start) + 1
+        newline = text.find("\n", end)
+        line_end = len(text) if newline < 0 else newline
+        if not group:
+            if newline < 0:  # 末尾改行の無い最終行は、直前の改行ごと消す
+                text = text[: max(line_start - 1, 0)]
+            else:
+                text = text[:line_start] + text[newline + 1 :]
+            continue
+        prefix = text[line_start:start]
+        extra = "".join(f"\n{prefix}{v}" for v in group[1:])
+        text = text[:start] + group[0] + text[end:line_end] + extra + text[line_end:]
+    return text
 
 
 def load_subtag_table() -> tuple[set[str], dict[str, list[str]], dict[str, str]]:
@@ -177,17 +246,23 @@ def normalize_subtags(
     genre: str,
     subtags: list[str],
     table: tuple[set[str], dict[str, list[str]], dict[str, str]],
-) -> list[str]:
-    """正規化表を当てたサブタグを返す（drop → split → aliases の順。重複は除く）。"""
+) -> list[list[str]]:
+    """正規化表を当てた結果を、元のサブタグごとのリストで返す。
+
+    drop → split → aliases の順に当て、第1タグと同じ語と重複は除く
+    （除いた要素は空リストになる）。
+    """
     drop, split, aliases = table
-    out: list[str] = []
+    seen = {genre}
+    out: list[list[str]] = []
     for tag in subtags:
-        if tag in drop:
-            continue
-        for part in split.get(tag, [tag]):
+        group: list[str] = []
+        for part in [] if tag in drop else split.get(tag, [tag]):
             canonical = aliases.get(part, part)
-            if canonical != genre and canonical not in out:
-                out.append(canonical)
+            if canonical not in seen:
+                seen.add(canonical)
+                group.append(canonical)
+        out.append(group)
     return out
 
 
@@ -199,15 +274,14 @@ def check_tags(
     vocab, aliases = load_vocabulary()
     violations = 0
     for path in iter_files(target):
-        lines = path.read_text(encoding="utf-8").splitlines()
-        for idx in first_tag_lines(lines):
-            tag = TAG_ITEM.match(lines[idx]).group(2).strip("'\"")
+        for tags in find_tag_lists(path.read_text(encoding="utf-8")):
+            tag = tags.values[0]
             if tag in vocab:
                 continue
             violations += 1
             fix = aliases.get(tag)
             hint = f"→ {fix}" if fix else "→ 対応表にありません。語彙から選び直すこと"
-            print(f"{path.relative_to(ROOT)}:{idx + 1}\t{tag}\t{hint}")
+            print(f"{path.relative_to(ROOT)}:{tags.line}\t{tag}\t{hint}")
     if violations:
         print(f"\n統制語彙に収まっていない第1タグ: {violations} 件")
         print("`uv run scripts/check_tags.py fix` で対応表にあるものは自動修正できます")
@@ -225,70 +299,60 @@ def fix_tags(
     changed_files = 0
     changed_items = 0
     for path in iter_files(target):
-        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-        bare = [line.rstrip("\n") for line in lines]
-        # 後ろから直すと行番号がずれない
+        text = path.read_text(encoding="utf-8")
+        # 後ろから直すと位置がずれない
         edits = 0
-        for block in reversed(tag_blocks(bare)):
-            idx = block[0]
-            item = TAG_ITEM.match(bare[idx])
-            tag = item.group(2).strip("'\"")
+        for tags in reversed(find_tag_lists(text)):
+            tag, following = tags.values[0], tags.values[1:]
             if tag in vocab:
                 continue
+            where = f"{path.relative_to(ROOT)}:{tags.line}"
             canonical = aliases.get(tag)
             if not canonical:
                 print(
-                    f"{path.relative_to(ROOT)}:{idx + 1}\t{tag}\t"
-                    "対応表に無いので手で直してください",
+                    f"{where}\t{tag}\t対応表に無いので手で直してください",
                     file=sys.stderr,
                 )
                 continue
-            indent = item.group(1)
-            newline = "\n" if lines[idx].endswith("\n") else ""
             # 既にサブタグとして同じ語があるなら重複させない
-            following = [tag_value(bare[j]) for j in block[1:]]
-            replacement = f"{indent}- {canonical}{newline}"
-            if tag not in following:
-                replacement += f"{indent}- {tag}{newline}"
-            lines[idx] = replacement
+            first = [canonical] if tag in following else [canonical, tag]
+            text = rewrite_tags(text, tags, [first, *([v] for v in following)])
             edits += 1
-            where = f"{path.relative_to(ROOT)}:{idx + 1}"
             print(f"{where}\t{tag} → {canonical}（{tag} はサブタグへ）")
         if edits:
             changed_files += 1
             changed_items += edits
             if not dry_run:
-                path.write_text("".join(lines), encoding="utf-8")
+                path.write_text(text, encoding="utf-8")
     verb = "書き換えます（--dry-run）" if dry_run else "書き換えました"
     print(f"\n{changed_files} ファイル / {changed_items} 問の第1タグを{verb}")
 
 
 def plan_subtag_edits(
-    lines: list[str],
+    text: str,
     table: tuple[set[str], dict[str, list[str]], dict[str, str]],
-) -> list[tuple[list[int], str, list[str], list[str]]]:
-    """サブタグが変わるブロックを列挙する。
+) -> list[tuple[TagList, list[list[str]]]]:
+    """サブタグが変わる `tags` を列挙する。
 
     Returns:
-        `(ブロックの行番号, 第1タグ, 元のサブタグ, 正規化後のサブタグ)` のリスト。
+        `(tags, サブタグごとの置き換え後の値)` のリスト。
 
     """
     plans = []
-    for block in tag_blocks(lines):
-        values = [tag_value(lines[j]) for j in block]
-        genre, subtags = values[0], values[1:]
-        normalized = normalize_subtags(genre, subtags, table)
-        if normalized != subtags:
-            plans.append((block, genre, subtags, normalized))
+    for tags in find_tag_lists(text):
+        groups = normalize_subtags(tags.values[0], tags.values[1:], table)
+        if groups != [[v] for v in tags.values[1:]]:
+            plans.append((tags, groups))
     return plans
 
 
-def describe(path: Path, block: list[int], before: list[str], after: list[str]) -> str:
+def describe(path: Path, tags: TagList, groups: list[list[str]]) -> str:
     """書き換え内容を1行で表す。"""
-    mark = "\t※サブタグなしになる" if before and not after else ""
+    after = [v for group in groups for v in group]
+    mark = "" if after else "\t※サブタグなしになる"
     return (
-        f"{path.relative_to(ROOT)}:{block[0] + 1}\t"
-        f"[{', '.join(before)}] → [{', '.join(after)}]{mark}"
+        f"{path.relative_to(ROOT)}:{tags.line}\t"
+        f"[{', '.join(tags.values[1:])}] → [{', '.join(after)}]{mark}"
     )
 
 
@@ -300,11 +364,11 @@ def check_subtags(
     table = load_subtag_table()
     total = emptied = 0
     for path in iter_files(target):
-        lines = path.read_text(encoding="utf-8").splitlines()
-        for block, _genre, before, after in plan_subtag_edits(lines, table):
+        text = path.read_text(encoding="utf-8")
+        for tags, groups in plan_subtag_edits(text, table):
             total += 1
-            emptied += bool(before and not after)
-            print(describe(path, block, before, after))
+            emptied += not any(groups)
+            print(describe(path, tags, groups))
     if total:
         print(
             f"\n正規化表で書き換わるサブタグ: {total} 問"
@@ -324,27 +388,18 @@ def fix_subtags(
     table = load_subtag_table()
     changed_files = changed_items = emptied = 0
     for path in iter_files(target):
-        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-        bare = [line.rstrip("\n") for line in lines]
-        plans = plan_subtag_edits(bare, table)
-        # 後ろから直すと行番号がずれない
-        for block, _genre, before, after in reversed(plans):
-            indent = TAG_ITEM.match(bare[block[0]]).group(1)
-            newline = "\n" if lines[block[-1]].endswith("\n") else ""
-            new_lines = [f"{indent}- {tag}\n" for tag in after]
-            if new_lines and not newline:
-                new_lines[-1] = new_lines[-1].rstrip("\n")
-            first = lines[block[0]]
-            if not new_lines and not newline:
-                first = first.rstrip("\n")
-            lines[block[0] : block[-1] + 1] = [first, *new_lines]
-            emptied += bool(before and not after)
-            print(describe(path, block, before, after))
+        text = path.read_text(encoding="utf-8")
+        plans = plan_subtag_edits(text, table)
+        # 後ろから直すと位置がずれない
+        for tags, groups in reversed(plans):
+            text = rewrite_tags(text, tags, [[tags.values[0]], *groups])
+            emptied += not any(groups)
+            print(describe(path, tags, groups))
         if plans:
             changed_files += 1
             changed_items += len(plans)
             if not dry_run:
-                path.write_text("".join(lines), encoding="utf-8")
+                path.write_text(text, encoding="utf-8")
     verb = "書き換えます（--dry-run）" if dry_run else "書き換えました"
     print(
         f"\n{changed_files} ファイル / {changed_items} 問のサブタグを{verb}"
