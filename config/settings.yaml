@@ -37,8 +37,11 @@ limits:
   max_questions_per_clip: 2
   # 同一バッチ内で同じクリップを使うことは禁止（true 推奨）
   one_clip_per_batch: true
-  # 問題文の目安文字数（超えたら style-reviewer が短縮を検討）
+  # 問題文の字数（ふりがなを除く）。
+  #   soft_max … 目安。超えたら style-reviewer が短縮を検討する。
+  #   hard_max … 上限。超えたら手がかりを節単位で落とす（lint_questions.py が warn を出す）。
   question_length_soft_max: 120
+  question_length_hard_max: 160
 
 learnings:
   # watch → active に昇格する再発回数
