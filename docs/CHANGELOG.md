@@ -5,6 +5,43 @@
 このドキュメントは `quiz-generator` リポジトリのバージョンごとの主な変更点をまとめたものです。
 [Keep a Changelog](https://keepachangelog.com/ja/1.0.0/) の形式に準拠しています。
 
+## [v1.3] - 2026-12-14
+
+### Added
+
+- active ルールを全件当てる `quiz-rule-checker` と、レビュー工程の直しすぎを戻す `quiz-change-auditor` を追加。
+  `/quiz-batch` は5工程から7工程になった。
+- レビュー注記 `【レビュー】`／`【削除】` を追加。修正・削除の理由を `reviewed/` の `comments` に書き残すと
+  `quiz-learner` に渡り、提出用 YAML からは除かれる。
+- 機械的な検査 `scripts/lint_questions.py` と、字数を数える `scripts/question_length.py` を追加。
+  字数の上限 `limits.question_length_hard_max` を `settings.yaml` に追加。
+- 人手修正の原因を `state/miss-batchNNN.yaml` に記録し、`scripts/miss_stats.py` で集計する仕組みを追加。
+- ジャンルの統制語彙（`genre_targets.yaml` の `vocabulary`・`aliases`）とサブタグの正規化表
+  `config/subtag_aliases.yaml`、それらを検査・修正する `scripts/check_tags.py` を追加。
+  `registry.py stats` はサブタグの系統ごとの件数も表示する。
+- 確定済みの問題から出題セットを選ぶ `/quiz-select` と `scripts/select_questions.py` を追加。
+- criteria とタグを列に分けた CSV テンプレート `templates/quiz_csv.tmpl` を追加。
+- スクリプトのテスト `tests/` を追加。
+
+### Changed
+
+- `export_yaml.py` が `meta.source_clip` を検証し、採用した問題のクリップに使用済みタグを自動で付けるようにした
+  （`--no-clip-check`・`--no-mark-used` で無効化できる）。
+- `config/learnings_active.md` を、各ルールの見出し・適用条件・例外・検査担当だけの要点版にした。
+- active ルールが上限に達したときは、統合よりガイドへの昇格を優先するようにした。
+- `quiz-yaml-go` v2.0.0 に対応し、導入手順とコマンド名を更新。
+- `/quiz-batch` の件数を `settings.yaml` の値に従わせ、件数が多いときの並行実行と、誤りが残りやすい型の問題だけの
+  裏取りを手順に加えた。
+
+### Fixed
+
+- クリップ名の濁点の合成・分解（NFC/NFD）の違いや、「 - Wikipedia」などの接尾辞の有無で、クリップを照合できず
+  使用回数が数えられない不具合を修正。
+- `registry.py stats` の割合の分母に未レビューの問題と過去問が含まれ、サブタグもジャンルとして数えられていた
+  不具合を修正。
+- `extract_changed_meta.py` が、エクスポート時に付く出典行のせいで無修正の項目まで `modified` としていた不具合を修正。
+- 誤ってコミットされていた `scripts/__pycache__/` の `.pyc` を削除。
+
 ## [v1.2] - 2026-08-24
 
 ### Added
