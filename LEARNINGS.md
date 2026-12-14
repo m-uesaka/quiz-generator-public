@@ -1,6 +1,8 @@
 # LEARNINGS
 
-人間が生成物を修正した内容から抽出したルール集。**作問エージェントは毎サイクル、作業開始前にこのファイルを読むこと。**
+人間が生成物を修正した内容から抽出したルール集。
+作問エージェントが毎サイクル読むのはこのファイルではなく、active の要点版 `config/learnings_active.md`。
+このファイル（運用ルールと索引表）を読むのは `quiz-learner` と人間。
 
 ## 運用ルール
 
@@ -10,13 +12,13 @@
 - 状態は 4 つ。
   - `watch` … 1 回だけ観測された修正。まだ一般化しない。
   - `active` … 再発したので生成時に必ず従うルール（`settings.yaml: promote_to_active_after` 回で昇格）。
-  - `graduated` … `config/*.md` のガイド本体に反映済み。履歴として残すだけで、参照しなくてよい。
+  - `graduated` … `config/*.md` のガイド本体に反映済み、または別ルールへ統合済み（`superseded_by` に統合先を書く）。履歴として残すだけで、参照しなくてよい。
   - `expired` … `watch` のまま `settings.yaml: watch_expire_after_batches` バッチ以上再発しなかったルール。パターンとして定着しなかったとみなし、以後は参照しない（履歴としてのみ残す）。
 - **`LEARNINGS.md` 本体にはどの状態も全文ブロックを置かない。** `active` の全文は `LEARNINGS_active_detail.md` に、`watch`／`expired` の全文は `LEARNINGS_watch_detail.md` に、`graduated` の全文は `LEARNINGS_graduated.md` に退避し、本ファイルにはそれぞれ索引の表（ID・カテゴリ・一行要約など）だけを置く。
-  生成エージェント（clip-scout/quiz-writer/quiz-style-reviewer）が毎サイクル読むのは `active` の内容だけ（`config/learnings_active.md` 経由。`LEARNINGS_active_detail.md` から自動生成される）なので、本ファイルに全文まで置くと、バッチを重ねるほど際限なく肥大化し、`quiz-learner`（や人間）の読み込みコストも上がる。`quiz-learner` も、既存 `active` ルールとの照合が必要なとき以外は `LEARNINGS_active_detail.md` の全文を読まず、`LEARNINGS.md` の索引表と `grep` での該当ブロック検索で済ませてよい。
-- 生成時は **`config/learnings_active.md`（active の抜粋）だけ**を読めばよい。watch は `/quiz-learn` 実行時のみ、`LEARNINGS_watch_detail.md` の該当 ID を参照する。
+  生成エージェント（clip-scout/quiz-writer/quiz-rule-checker/quiz-change-auditor/quiz-final-editor）が毎サイクル読むのは `active` の内容だけ（`config/learnings_active.md` 経由。`LEARNINGS_active_detail.md` から自動生成される）なので、本ファイルに全文まで置くと、バッチを重ねるほど際限なく肥大化し、`quiz-learner`（や人間）の読み込みコストも上がる。`quiz-learner` も、既存 `active` ルールとの照合が必要なとき以外は `LEARNINGS_active_detail.md` の全文を読まず、`LEARNINGS.md` の索引表と `grep` での該当ブロック検索で済ませてよい。
+- 生成時は **`config/learnings_active.md`（active の要点版）だけ**を読めばよい。要点版には各ルールの見出し・`適用条件`・`例外`・`検査担当` だけが載る。`Before`／`After`・`理由` が必要なときだけ、`LEARNINGS_active_detail.md` をルール ID で grep する。watch は `/quiz-learn` 実行時のみ、`LEARNINGS_watch_detail.md` の該当 ID を参照する。
 - 矛盾するルールがある場合、**新しい ID（大きい番号）を優先**する。古い方は `superseded_by` を書いて `graduated` に落とす。
-- active が `max_active_rules` を超えたら、似たルールを統合するか `config/` のガイドへ昇格させる。
+- active が `max_active_rules` に達したら、`config/` のガイドへの昇格を優先する。似たルールの統合は、昇格できるルールが無いときの次善策とする（統合を重ねると1本が長くなるため）。
 - watch のルールが `watch_expire_after_batches` バッチ以上再発しなければ `expired` に落とす（索引の行を `## watch` から `## expired` に移し、`LEARNINGS_watch_detail.md` 側の該当ブロックの `状態` を `expired` に書き換え、失効理由を一言添える。全文ブロック自体は削除しない）。
 - **`graduated` への昇格漏れ検出は自動化されている。** `uv run scripts/extract_active_learnings.py` は実行のたびに、`LEARNINGS_active_detail.md` 内の各ルールの再発回数を `graduate_to_guide_after` と機械的に比較し、達しているのに `graduated` に移されていないルールがあれば `[WARN]` で一覧表示する。このスクリプトは `quiz-learner`・`quiz-batch` が毎回実行するため、対応は都度発生する（`[WARN]` が出たときの対処手順は `.claude/agents/quiz-learner.md` 参照）。ただし対応する `config/*.md` ガイドが存在しない運用・ツール連携ルール（`fact`／`clip` カテゴリの一部など）は、`[WARN]` に出続けていても意図的に active のまま残してよい。
 
@@ -43,14 +45,17 @@
 過去の版を本文に残す必要はない（変更の経緯は git history が持っている）。Before/After も同じ理由で
 原則2件までに絞り、3件目以降の実例は「再発」欄の件数カウントには反映するが本文には書き写さない。
 
+**`適用条件` は単独で読んで分かるように書く。** 生成エージェントが読む要点版には `Before`／`After`・`理由` が
+載らないので、「上の例のように」など他のフィールドを指す書き方をしない。
+
 ## ルールのカテゴリ
 
 | カテゴリ | 意味 | 主な検査担当 |
 | --- | --- | --- |
 | `fact` | 事実誤り・出典の質 | 人間（レビュー時）／個別依頼時のみ quiz-fact-checker |
 | `unique` | 別解・一意性・criteria の不足 | quiz-adversarial-checker |
-| `style` | 文体・語順・長さ・疑問詞 | quiz-style-reviewer |
-| `spoiler` | 問題文への答えの漏れ | quiz-style-reviewer |
+| `style` | 文体・語順・長さ・疑問詞 | quiz-rule-checker |
+| `spoiler` | 問題文への答えの漏れ | quiz-rule-checker |
 | `topic` | 題材選び・切り口の好み | clip-scout |
 | `meta` | tags / spell / comments / criteria の書式 | quiz-final-editor |
 | `clip` | クリップの読み方・補完の要否判断 | clip-scout |
