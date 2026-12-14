@@ -20,3 +20,11 @@
     - 自然科学
   comments:
     - '出典: https://example.com/hayflick'
+- question: 静岡県と山梨県にまたがる、日本で最も高い山は何でしょう？
+  answer: 富士山
+  tags:
+    - 地理
+    - 日本
+  comments:
+    - 標高は3776メートル
+    - '出典: https://example.com/fuji'

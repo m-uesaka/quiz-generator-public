@@ -70,6 +70,63 @@ def normalize_answer(s: str) -> str:
     return s
 
 
+DROP_MARKER = "【削除】"
+REVIEW_MARKER = "【レビュー】"
+INTERNAL_NOTE_MARKERS = (DROP_MARKER, REVIEW_MARKER)
+
+
+def is_internal_note(comment: str) -> bool:
+    """その comment が人間 → エージェント向けの内部注記かを返す。
+
+    `CLAUDE.md`「レビュー時の記法」の `【削除】` / `【レビュー】` で始まる行は
+    レビュー意図を `/quiz-learn` に伝えるためのメモであり、提出用 YAML には
+    出さない。
+
+    Args:
+        comment: `comments` の1要素。
+
+    Returns:
+        内部注記なら `True`。
+
+    """
+    return str(comment).strip().startswith(INTERNAL_NOTE_MARKERS)
+
+
+def extract_drop_reason(question_data: dict) -> str | None:
+    """`comments` の「【削除】…」注記から、人間が書いた削除理由を取り出す。
+
+    人間が `reviewed/` でレビューする際、落とした問題は項目ごと消すのではなく
+    `comments` の先頭に `【削除】理由…` を書いて項目自体は残す運用になっている
+    （理由を `/quiz-learn` に伝えるため）。この関数はその注記を検出する。
+
+    Args:
+        question_data: 1問分の辞書（`reviewed/*.yaml` 側の項目）。
+
+    Returns:
+        `【削除】` を取り除いた理由の本文。注記が無ければ `None`
+        （注記はあるが理由が空なら空文字列）。
+
+    """
+    for comment in question_data.get("comments") or []:
+        text = str(comment).strip()
+        if text.startswith(DROP_MARKER):
+            return text[len(DROP_MARKER) :].strip()
+    return None
+
+
+def is_dropped(question_data: dict) -> bool:
+    """その問題が人間のレビューで不採用にされたか（`【削除】` 注記があるか）を返す。
+
+    Args:
+        question_data: 1問分の辞書。
+
+    Returns:
+        `【削除】` 注記があれば `True`。
+
+    """
+    return extract_drop_reason(question_data) is not None
+
+
 def load_yaml(path: Path) -> object:
     """YAML ファイルを読み込む。
 
